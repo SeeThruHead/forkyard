@@ -30,7 +30,9 @@ const missingPackage = (cause: unknown) => /Cannot find (?:package|module) ['"](
 
 const loadFailure = (stackFile: AbsolutePath, cause: unknown) => {
   const missing = missingPackage(cause)
+
   if (!missing) return `cannot load ${stackFile}: ${String(cause)}`
+
   return `${stackFile} imports ${missing}, but this repo does not have it installed. Add it as a dev dependency, for example: pnpm add -D ${missing}`
 }
 
@@ -42,6 +44,7 @@ const loadStack = Effect.fn("Worktrees.loadStack")(function* (stackFile: Absolut
     try: () => import(`${stackFile}?t=${version}`).then((module: { readonly default?: unknown }) => module.default),
     catch: (cause) => new ForkyardError({ message: loadFailure(stackFile, cause) })
   })
+
   return yield* Schema.decodeUnknownEffect(StackExport)(exported).pipe(
     Effect.mapError(() => new ForkyardError({ message: `${stackFile} must \`export default make("name", ...)\` from forkyard` }))
   )
@@ -77,6 +80,7 @@ export class Worktrees extends Context.Service<
           const name = yield* registry.nameFor(request.root, stack.name, yield* baseName(request))
           const id = worktreeId(name, stack.name)
           yield* Effect.annotateCurrentSpan({ "forkyard.worktree": id })
+
           return {
             id,
             project: stack.name,
@@ -98,6 +102,7 @@ export class Worktrees extends Context.Service<
 
         const clearUnlessFailed = (id: WorktreeId) => (exit: Exit.Exit<unknown, unknown>) => {
           if (Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause)) return Effect.void
+
           return status.clear(id)
         }
 
@@ -113,7 +118,9 @@ export class Worktrees extends Context.Service<
 
         const refuseNameTakenElsewhere = Effect.fn("Worktrees.refuseNameTakenElsewhere")(function* (worktree: Worktree) {
           const running = (yield* status.snapshot)[worktree.id]
+
           if (!running || running.root === worktree.root) return
+
           return yield* new ForkyardError({
             message: `${worktree.id} is already running from ${running.root}. Give this checkout its own name with --branch.`
           })
@@ -126,6 +133,7 @@ export class Worktrees extends Context.Service<
 
         const refuseUnknownProfile = (stack: Stack, profile: string) => {
           if (stack.profiles.includes(profile)) return Effect.void
+
           return new ForkyardError({ message: `${stack.name} has no profile "${profile}" (profiles: ${stack.profiles.join(", ")})` })
         }
 
@@ -139,6 +147,7 @@ export class Worktrees extends Context.Service<
           yield* stopOtherNamesFor(worktree)
           yield* registry.markUp(desired(worktree, request))
           const current = (yield* status.snapshot)[worktree.id]
+
           if (current?.profile === worktree.profile && (yield* FiberMap.has(running, worktree.id))) return worktree.id
           yield* FiberMap.remove(running, worktree.id)
 

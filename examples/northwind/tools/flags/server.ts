@@ -11,6 +11,7 @@ serve("flags", Number(process.env.FLAGS_PORT ?? 4416), {
   "GET /flags": async () => ok(Object.fromEntries(flags)),
   "PUT /flags/:key": async (request, params) => {
     flags.set(params.key!, Boolean((await readJson(request)).value))
+
     return ok(Object.fromEntries(flags))
   }
 })

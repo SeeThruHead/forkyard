@@ -17,6 +17,7 @@ const unitPath = () => `${homedir()}/.config/systemd/user/forkyard.service`
 const daemonCommand = (): ReadonlyArray<string> => {
   if (isSourceCheckout)
     return [process.execPath, "--conditions=forkyard-source", ...runtimeFlags, fromPackage("bin", "forkyard.ts"), "daemon"]
+
   return [process.execPath, ...runtimeFlags, fromPackage("dist", "bin", "forkyard.js"), "daemon"]
 }
 
@@ -113,6 +114,7 @@ const launchd: ServiceManager = {
     yield* fs.writeFileString(plistPath(), plist(logFile, serviceEnv(yield* searchPath)))
     yield* quietly("launchctl", "bootout", `${launchdTarget()}/${label}`)
     yield* run("launchctl", "bootstrap", launchdTarget(), plistPath()).pipe(Effect.flatMap(mustSucceed("launchctl bootstrap")))
+
     return `a launchd agent (${plistPath()}); it starts at login`
   }),
   uninstall: Effect.gen(function* () {
@@ -134,6 +136,7 @@ const systemd: ServiceManager = {
     yield* run("systemctl", "--user", "enable", "--now", "forkyard").pipe(
       Effect.flatMap(mustSucceed("systemctl enable (on WSL, set systemd=true under [boot] in /etc/wsl.conf)"))
     )
+
     return `a systemd user service (${unitPath()}); run loginctl enable-linger to keep it running after logout`
   }),
   uninstall: Effect.gen(function* () {
@@ -162,11 +165,13 @@ export const uninstall = manager().uninstall.pipe(Effect.andThen(Console.log("fo
 
 export const restart = Effect.gen(function* () {
   if (!(yield* isInstalled)) return yield* Effect.fail("the daemon is not installed as a service; restart it where you started it")
+
   return yield* manager().restart
 })
 
 export const status = Effect.gen(function* () {
   if (!(yield* isInstalled)) return yield* Console.log("not installed as a service")
+
   return yield* manager().status
 })
 
@@ -174,16 +179,23 @@ type InstallMethod = "source" | "brew" | "bun" | "pnpm" | "npm"
 
 const installMethod = (): InstallMethod => {
   if (isSourceCheckout) return "source"
+
   if (packageRoot.includes("/opt/forkyard/")) return "brew"
+
   if (packageRoot.includes("/.bun/install/global/")) return "bun"
+
   if (packageRoot.includes("/pnpm/")) return "pnpm"
+
   return "npm"
 }
 
 const upgradePackage = (method: InstallMethod) => {
   if (method === "brew") return run("brew", "upgrade", "forkyard")
+
   if (method === "pnpm") return run("pnpm", "add", "-g", "forkyard@latest")
+
   if (method === "bun") return run("bun", "add", "-g", "forkyard@latest")
+
   return run("npm", "install", "-g", "forkyard@latest")
 }
 
@@ -195,12 +207,14 @@ const upgradeTray = Effect.gen(function* () {
 
 export const update = Effect.gen(function* () {
   const method = installMethod()
+
   if (method === "source")
     return yield* Console.log(`forkyard runs from a source checkout (${packageRoot}): git pull and pnpm install there instead`)
 
   yield* Console.log(`updating forkyard (installed with ${method})`)
   yield* upgradePackage(method).pipe(Effect.flatMap(mustSucceed(`${method} upgrade`)))
   yield* upgradeTray
+
   if (yield* isInstalled)
     return yield* Console.log(
       "the daemon service notices the new version within a few seconds and restarts onto it (migrations run on start)"

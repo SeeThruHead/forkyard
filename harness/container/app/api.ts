@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs"
 import { createServer } from "node:http"
 
 const data = JSON.parse(readFileSync("data.json", "utf8"))
+
 createServer((request, response) => {
   response.writeHead(200, { "content-type": "application/json" })
   response.end(

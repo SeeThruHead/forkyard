@@ -57,6 +57,7 @@ export const telemetryDefaults = (
   { otlpUrl, otlpHeaders }: DaemonContext
 ): OwnedEnv => {
   if (!otlpUrl) return {}
+
   return owned(telemetrySource, {
     OTEL_EXPORTER_OTLP_ENDPOINT: otlpUrl,
     ...(otlpHeaders ? { OTEL_EXPORTER_OTLP_HEADERS: otlpHeaders } : {}),
@@ -67,7 +68,9 @@ export const telemetryDefaults = (
 
 const winningOwned = (mine: Owned | undefined, fromSource: Sourced | undefined) => {
   if (!mine) return undefined
+
   if (mine.source === telemetrySource && fromSource) return undefined
+
   return mine
 }
 
@@ -83,6 +86,7 @@ export const mergeEnv = (sourced: SourcedEnv, pristine: SourcedEnv, ownedEnv: Ow
     if (mine) return { key, value, sensitive, source: mine.source, ...replaced }
 
     const warning = warningFor(key, value)
+
     return { key, value, sensitive, source: fromSource?.source ?? "?", ...replaced, ...(warning ? { warning } : {}) }
   })
 
@@ -127,6 +131,7 @@ export class EnvResolver extends Context.Service<
             visibleToSources(key) ? Result.succeed([key, entry.value] as const) : Result.failVoid
           )
         )
+
         const exec: EnvLoadContext["exec"] = (run, cwd) =>
           proc
             .exec({ owner: ownerOfWorktree(worktree.id), service: `${service.name}:env`, run, env: overrides, cwd })
@@ -153,6 +158,7 @@ export class EnvResolver extends Context.Service<
       const pristine = Effect.fn("Env.pristine")(function* (worktree: Worktree, service: ServiceNode) {
         const key = keyOf(worktree.id, service.name)
         const cached = (yield* Ref.get(pristineCache))[key]
+
         if (cached) return cached
 
         const loaded = yield* loadSources(worktree, service, {})
@@ -184,12 +190,14 @@ export class EnvResolver extends Context.Service<
         yield* FiberSet.run(background, reportWithOriginals(worktree, service, ownedEnv, sourced))
 
         yield* recordTiming(service, began)
+
         return valuesOf(vars)
       })
 
       const forget = (id: WorktreeId) => {
         const keep = <A>(all: Readonly<Record<string, A>>) =>
           Object.fromEntries(Object.entries(all).filter(([key]) => !key.startsWith(`${id}/`)))
+
         return Ref.update(reports, keep).pipe(Effect.andThen(Ref.update(pristineCache, keep)))
       }
 

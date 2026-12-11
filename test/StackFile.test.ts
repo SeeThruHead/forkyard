@@ -13,6 +13,7 @@ const checkoutWith = Effect.fnUntraced(function* (files: ReadonlyArray<string>) 
       .pipe(Effect.andThen(fs.writeFileString(path.join(root, file), "")))
   )
   const found = yield* findStackFile(fs, path, root)
+
   return Option.map(found, (file) => path.relative(root, file))
 })
 

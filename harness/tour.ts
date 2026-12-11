@@ -36,6 +36,7 @@ const settled = (ids: ReadonlyArray<WorktreeId>) => (snapshot: Snapshot) => ids.
 
 const apiRun = (snapshot: Snapshot, id: string) => {
   const view = snapshot[wt(id)]?.services[ServiceName.make("api")]
+
   return view ? runOf(view.state) : undefined
 }
 
@@ -51,6 +52,7 @@ const isReady = ServiceState.match({
 
 const apiReady = (snapshot: Snapshot, id: string) => {
   const view = snapshot[wt(id)]?.services[ServiceName.make("api")]
+
   return view !== undefined && isReady(view.state)
 }
 
@@ -86,8 +88,10 @@ const program = Effect.gen(function* () {
   if (!(yield* fs.exists(socket))) return yield* Effect.fail(`forkyard is not running at ${socket}. Start it with: bin/forkyard daemon`)
   const forkyard = yield* ForkyardClient
   const snapshot = forkyard.Status().pipe(Stream.runHead, Effect.map(Option.getOrElse((): Snapshot => ({}))))
+
   const waitFor = (ids: ReadonlyArray<WorktreeId>, within: `${number} seconds`) =>
     forkyard.Status().pipe(Stream.filter(settled(ids)), Stream.runHead, Effect.map(Option.getOrThrow), Effect.timeout(within))
+
   const envOf = (id: string, service: string) => forkyard.Env({ id: wt(id), service: ServiceName.make(service) })
   const envVar = (vars: ReadonlyArray<EnvVar>, key: string) => vars.find((entry) => entry.key === key)
 
@@ -105,6 +109,7 @@ const program = Effect.gen(function* () {
         yield* fs.makeDirectory(path.dirname(dest), { recursive: true })
         yield* run("cp", "-cR", path.join(root, "examples", target.app), dest)
         const overlay = path.join(root, "harness", "branches", target.project, target.branch)
+
         if (yield* fs.exists(overlay)) yield* run("cp", "-cR", `${overlay}/.`, dest)
       }),
     { discard: true }
@@ -167,6 +172,7 @@ const program = Effect.gen(function* () {
     giftCardsMain === 404 && giftCardsBranch === 200,
     `${giftCardsMain} / ${giftCardsBranch}`
   )
+
   const pgPorts = yield* Effect.forEach(
     [
       ["main.storefront", "api"],
@@ -176,6 +182,7 @@ const program = Effect.gen(function* () {
     ([id, service]) =>
       envOf(id, service).pipe(Effect.map((vars) => new URL(envVar(vars, "DATABASE_URL")?.value ?? "postgres://x:1/y").port))
   )
+
   yield* check("storefront and shortly share one Postgres server", new Set(pgPorts).size === 1, `port ${pgPorts[0]}`)
 
   yield* step("4. write on one branch, read on the others")
@@ -194,22 +201,27 @@ const program = Effect.gen(function* () {
     infos.every((info: any) => ["orders", "fulfillment", "notifications"].every((name) => info.temporal.namespaces.includes(name)))
   )
   yield* postJson(`${url("api", "fix-checkout.storefront")}/api/jobs`, { kind: "recount inventory" })
+
   const done = yield* getJson(`${url("api", "fix-checkout.storefront")}/api/jobs`).pipe(
     Effect.filterOrFail((actions: any) => actions[0]?.status === "done"),
     Effect.retry(Schedule.spaced("300 millis").pipe(Schedule.upTo({ duration: "10 seconds" })))
   )
+
   yield* check("fix-checkout's workers ran it", String(done[0].done_by).includes(infos[2].temporal.address), done[0].done_by)
   const mainActions = yield* getJson(`${url("api", "main.storefront")}/api/jobs`)
   yield* check("main never saw it", mainActions.length === 0)
 
   yield* step("6. env: what forkyard replaced, what passed through, what it flagged")
   const apiEnv = yield* envOf("feat-gift-cards.storefront", "api")
+
   const show = (key: string) => {
     const entry = envVar(apiEnv, key)
+
     return say(
       `    ${key.padEnd(22)} ${String(entry?.source).padEnd(15)} ${entry?.value}${entry?.replaced ? `   (was ${entry.replaced})` : ""}${entry?.warning ? "   [flagged]" : ""}`
     )
   }
+
   yield* Effect.forEach(
     ["DATABASE_URL", "API_URL", "API_GRAPHQL_URL", "TEMPORAL_ADDRESS", "AUTH_ISSUER_URL", "PAYMENTS_SECRET_KEY", "ANALYTICS_HOST"],
     show,
@@ -223,9 +235,11 @@ const program = Effect.gen(function* () {
     "API_GRAPHQL_URL re-derived by varlock from forkyard's API_URL",
     envVar(apiEnv, "API_GRAPHQL_URL")?.value === `${url("api", "feat-gift-cards.storefront")}/graphql`
   )
+
   const pools = yield* Effect.forEach(storefront, (target) =>
     envOf(idOf(target), "api").pipe(Effect.map((vars) => envVar(vars, "AUTH_ISSUER_URL")?.value))
   )
+
   yield* check(
     "Auth issuer from the secret manager passed through unchanged on every branch",
     new Set(pools).size === 1 && pools[0] === "https://auth.example.dev/realms/storefront-dev"
@@ -235,15 +249,19 @@ const program = Effect.gen(function* () {
 
   yield* step("7. shortly (Bun, .env files, Redis per branch)")
   yield* postJson(`${url("api", "feat-tags.shortly")}/api/links`, { target: "https://example.com/feat-tags" })
+
   const links = yield* getJson(`${url("api", "feat-tags.shortly")}/api/links`).pipe(
     Effect.filterOrFail((list: any) => Boolean(list[0]?.checked_by)),
     Effect.retry(Schedule.spaced("300 millis").pipe(Schedule.upTo({ duration: "10 seconds" })))
   )
+
   const mainLinks = yield* getJson(`${url("api", "main.shortly")}/api/links`)
   yield* check("link checked by feat-tags' own worker, main has none", links.length === 1 && mainLinks.length === 0, links[0].checked_by)
+
   const redis = yield* Effect.forEach(["main.shortly", "feat-tags.shortly"], (id) =>
     envOf(id, "api").pipe(Effect.map((vars) => envVar(vars, "REDIS_URL")?.value))
   )
+
   yield* check("each branch has its own Redis", redis[0] !== redis[1], redis.join(" vs "))
   const shortlyEnv = yield* envOf("feat-tags.shortly", "api")
   yield* check(".env.local wins over .env", envVar(shortlyEnv, "LINK_TTL_DAYS")?.value === "7")
@@ -251,10 +269,12 @@ const program = Effect.gen(function* () {
 
   yield* step("8. taskboard (Python, docker compose env, SQLite per branch)")
   yield* postJson(`${url("api", "feat-due-dates.taskboard")}/api/tasks`, { title: "Add due dates" })
+
   const tasks = yield* getJson(`${url("api", "feat-due-dates.taskboard")}/api/tasks`).pipe(
     Effect.filterOrFail((list: any) => Boolean(list[0]?.estimated_by)),
     Effect.retry(Schedule.spaced("300 millis").pipe(Schedule.upTo({ duration: "10 seconds" })))
   )
+
   const mainTasks = yield* getJson(`${url("api", "main.taskboard")}/api/tasks`)
   yield* check(
     "task estimated by feat-due-dates' worker, main has none",
@@ -276,11 +296,13 @@ const program = Effect.gen(function* () {
   yield* step("9. dispatch: nine services, real Temporal workflows across three namespaces, three kinds of reload")
   const ratings = "feat-ratings.dispatch"
   const created: any = yield* postJson(`${url("gateway", ratings)}/deliveries`, { address: "Placed on feat-ratings by the tour" })
+
   const delivery: any = yield* getJson(`${url("gateway", ratings)}/deliveries`).pipe(
     Effect.map((list: any) => list.find((item: any) => item.id === created.id)),
     Effect.filterOrFail((item: any) => item?.events.length >= 5),
     Effect.retry(Schedule.spaced("500 millis").pipe(Schedule.upTo({ duration: "30 seconds" })))
   )
+
   const namespaces = [...new Set(delivery.events.map((event: any) => event.namespace))]
   yield* check("one delivery ran workflows in dispatch, billing and notifications", namespaces.length === 3, namespaces.join(" -> "))
   yield* check(
@@ -304,10 +326,12 @@ const program = Effect.gen(function* () {
   const apiFile = path.join(home, "worktrees", "dispatch", "feat-ratings", "apps", "api", "src", "server.ts")
   const source = yield* fs.readFileString(apiFile)
   yield* fs.writeFileString(apiFile, source.replace('app: "api",', 'app: "api (edited by the tour)",'))
+
   const reloaded: any = yield* getJson(`${url("api", ratings)}/info`).pipe(
     Effect.filterOrFail((info: any) => info.app !== "api"),
     Effect.retry(Schedule.spaced("500 millis").pipe(Schedule.upTo({ duration: "30 seconds" })))
   )
+
   const apiRuns = yield* forkyard.Runs({ owner: ownerOfWorktree(wt(ratings)), service: "api" })
   yield* check(
     "tsx watch reloaded api itself: new pid, forkyard's run unchanged",
@@ -316,10 +340,12 @@ const program = Effect.gen(function* () {
   )
   const workflowsFile = path.join(home, "worktrees", "dispatch", "feat-ratings", "packages", "workflows", "src", "workflows.ts")
   yield* fs.writeFileString(workflowsFile, `${yield* fs.readFileString(workflowsFile)}\n`)
+
   const restartedWorkers = yield* forkyard.Status().pipe(
     Stream.filter((snap) =>
       ["dispatch-worker", "billing-worker", "notifications-worker"].every((name) => {
         const view = snap[wt(ratings)]?.services[ServiceName.make(name)]
+
         return view !== undefined && isReady(view.state) && (runOf(view.state)?.run ?? 0) >= 2
       })
     ),
@@ -328,6 +354,7 @@ const program = Effect.gen(function* () {
     Effect.as(true),
     Effect.orElseSucceed(() => false)
   )
+
   yield* check("forkyard's watcher restarted all three workers when a workflow changed", restartedWorkers)
 
   yield* step("10. northwind: a large monorepo, 36 processes, two Temporal clusters, NATS, shared dev tools, three browser apps")
@@ -335,11 +362,13 @@ const program = Effect.gen(function* () {
   const nwFeat = "feat-gift-cards.northwind"
   const nwIds = [nwMain, nwFeat]
   const nwNow = yield* snapshot
+
   const notUp = nwIds.flatMap((id) =>
     Array.filterMap(Object.entries(nwNow[wt(id)]?.services ?? {}), ([name, view]) =>
       statePhase(view.state) === "up" ? Result.failVoid : Result.succeed(`${id}/${name} ${stateLabel(view.state)}`)
     )
   )
+
   const nwInfra = nwIds.flatMap((id) => Object.values(nwNow[wt(id)]?.infra ?? {})).filter((view) => !isInfraReady(view))
   yield* check("every service on both branches is ready or done", notUp.length === 0, notUp.join(", ") || `${nwIds.length} branches`)
   yield* check("every infra resource and shared tool is ready", nwInfra.length === 0)
@@ -382,9 +411,11 @@ const program = Effect.gen(function* () {
     "a secret from the stand-in secrets store came through varlock",
     envVar(billingEnv, "CATALOG_BUCKET")?.value === "northwind-dev-catalog"
   )
+
   const healthPorts = yield* Effect.forEach(nwIds, (id) =>
     envOf(id, "billing-worker").pipe(Effect.map((vars) => envVar(vars, "HEALTH_PORT")?.value ?? ""))
   )
+
   const healthy = yield* Effect.forEach(healthPorts, (port) => statusOf(`http://127.0.0.1:${port}/ready`))
   yield* check(
     "workers get their own HEALTH_PORT per branch and answer on it",
@@ -401,11 +432,13 @@ const program = Effect.gen(function* () {
   yield* check("core-api exchanged the code with the branch's auth server", signedIn.email === "tour@example.com")
 
   const placed: any = yield* postJson(`${url("core-api", nwFeat)}/orders`, { sku: "LAMP-03", email: "tour@example.com" })
+
   const order: any = yield* getJson(`${url("core-api", nwFeat)}/orders`).pipe(
     Effect.map((orders: any) => orders.find((item: any) => item.id === placed.id)),
     Effect.filterOrFail((item: any) => item?.status === "paid" && item.events.some((event: any) => event.step === "orders.paid handled")),
     Effect.retry(Schedule.spaced("500 millis").pipe(Schedule.upTo({ duration: "45 seconds" })))
   )
+
   const handlers = [...new Set(order.events.map((event: any) => String(event.by).split(" ")[0]))]
   yield* check(
     "one order crossed core-api, BullMQ, both Temporal clusters, the outbox, NATS and billing",
@@ -426,10 +459,12 @@ const program = Effect.gen(function* () {
     "the portal's Vite proxy reaches the branch's own core-api",
     viaProxy.some((item: any) => item.id === placed.id)
   )
+
   const mail: any = yield* getJson("http://mailpit.northwind.localhost/api/v1/messages").pipe(
     Effect.filterOrFail((body: any) => body.messages.some((message: any) => message.Subject.startsWith("[feat-gift-cards]"))),
     Effect.retry(Schedule.spaced("500 millis").pipe(Schedule.upTo({ duration: "15 seconds" })))
   )
+
   yield* check("the confirmation email reached the shared Mailpit, tagged with its branch", mail.messages.length > 0)
 
   yield* Effect.tryPromise(() =>
@@ -444,9 +479,11 @@ const program = Effect.gen(function* () {
     "flags are per branch: on for feat-gift-cards, still off on main",
     flagValues[1]["gift-cards"] === true && flagValues[0]["gift-cards"] === false
   )
+
   const banners = yield* Effect.forEach(nwIds, (id) =>
     Effect.tryPromise(() => fetch(`${url("image-api", id)}/images/banner.svg`).then((response) => response.text()))
   )
+
   yield* check(
     "the shared object store keeps each branch's objects apart (bucket per branch from env)",
     banners[0]!.includes("image-api on main") && banners[1]!.includes("image-api on feat-gift-cards")
@@ -460,18 +497,22 @@ const program = Effect.gen(function* () {
         response.headers.get("access-control-allow-origin")
       )
     )
+
   const corsCases = [
     ["billing-api", "/charges", "portal"],
     ["billing-api", "/charges", "backoffice"],
     ["core-api", "/kyc", "backoffice"],
     ["graph", "/graphql", "backoffice"]
   ] as const
+
   const allowed = yield* Effect.forEach(corsCases, ([service, path, app]) =>
     allowOrigin(`${url(service, nwFeat)}${path}`, url(app, nwFeat))
   )
+
   const crossBranch = yield* Effect.forEach(corsCases, ([service, path, app]) =>
     allowOrigin(`${url(service, nwFeat)}${path}`, url(app, nwMain))
   )
+
   const foreign = yield* allowOrigin(`${url("core-api", nwFeat)}/orders`, "http://evil.example")
   yield* check(
     "CORS allows each API's own branch apps",
@@ -487,8 +528,10 @@ const program = Effect.gen(function* () {
 
   yield* step("11. restart api on fix-checkout only")
   const before = yield* snapshot
+
   const others = (snap: Snapshot): ReadonlyArray<number | undefined> =>
     ["main.storefront", "feat-gift-cards.storefront"].map((id) => apiRun(snap, id)?.pid)
+
   const oldInfo: any = infos[2]
   yield* forkyard.Restart({ id: wt("fix-checkout.storefront"), service: ServiceName.make("api") })
   yield* forkyard.Status().pipe(
@@ -516,6 +559,7 @@ const program = Effect.gen(function* () {
     yield* step("12. telemetry: everything above landed in Maple")
     yield* Effect.tryPromise(() => fetch(url("shop", "feat-gift-cards.storefront")).then((response) => response.text()))
     yield* Effect.tryPromise(() => fetch(`${url("reports", "feat-gift-cards.storefront")}/sales`).then((response) => response.text()))
+
     const query = (sql: string) =>
       Effect.tryPromise(() =>
         fetch(`${mapleUrl}/local/query`, {
@@ -524,13 +568,16 @@ const program = Effect.gen(function* () {
           body: JSON.stringify({ sql })
         }).then((response) => response.json())
       ).pipe(Effect.flatMap(Schema.decodeUnknownEffect(QueryRows)))
+
     const count = (sql: string) => query(sql).pipe(Effect.map((rows) => Number(rows[0]?.n ?? 0)))
+
     const eventually = (sql: string) =>
       count(sql).pipe(
         Effect.filterOrFail((n) => n > 0),
         Effect.retry(Schedule.spaced("1 second").pipe(Schedule.upTo({ duration: "25 seconds" }))),
         Effect.orElseSucceed(() => 0)
       )
+
     const serviceRunTrace = yield* eventually(`
       SELECT count() AS n FROM (
         SELECT TraceId FROM traces WHERE ServiceName = 'forkyard'
@@ -541,65 +588,85 @@ const program = Effect.gen(function* () {
           AND countIf(SpanName = 'Proc.spawn') > 0
           AND countIf(SpanName = 'Supervisor.waitHealthy') > 0
       )`)
+
     yield* check(
       "a service run is one trace: env, spawn, health",
       serviceRunTrace > 0,
       `${serviceRunTrace} traces for the api on feat-gift-cards`
     )
+
     const attributed = yield* count(
       `SELECT count() AS n FROM traces WHERE ServiceName = 'forkyard' AND SpanAttributes['forkyard.worktree'] = 'feat-gift-cards.storefront'`
     )
+
     yield* check("daemon spans carry the worktree", attributed > 0, `${attributed} spans for feat-gift-cards.storefront`)
+
     const noteLogs = yield* eventually(
       `SELECT count() AS n FROM logs WHERE ServiceName = 'api' AND ResourceAttributes['service.namespace'] = 'feat-gift-cards.storefront' AND Body LIKE 'order % placed%'`
     )
+
     yield* check("api's output arrived as logs under its branch", noteLogs > 0)
+
     const linked = yield* count(
       `SELECT count() AS n FROM logs WHERE ServiceName = 'api' AND ResourceAttributes['service.namespace'] = 'feat-gift-cards.storefront' AND TraceId != ''`
     )
+
     yield* check("those logs link to the run's trace", linked > 0, `${linked} lines with a trace id`)
+
     const distributed = yield* eventually(`
       SELECT count() AS n FROM (
         SELECT TraceId FROM traces WHERE ResourceAttributes['service.namespace'] = 'feat-gift-cards.storefront'
         GROUP BY TraceId
         HAVING countIf(ServiceName = 'shop') > 0 AND countIf(ServiceName = 'api') > 0 AND countIf(SpanName LIKE 'pg%') > 0
       )`)
+
     yield* check("one trace spans shop, api and Postgres", distributed > 0, `${distributed} traces`)
+
     const effectApp = yield* eventually(`
       SELECT count() AS n FROM (
         SELECT TraceId FROM traces WHERE ServiceName = 'reports' AND ResourceAttributes['service.namespace'] = 'feat-gift-cards.storefront'
         GROUP BY TraceId
         HAVING countIf(SpanName LIKE 'http.server%') > 0 AND countIf(SpanName = 'Sales.byProduct') > 0 AND countIf(SpanName = 'sql.execute') > 0
       )`)
+
     yield* check("the Effect app traces request, service and SQL itself through Otlp.layer", effectApp > 0, `${effectApp} traces`)
+
     const ownDatabase = yield* count(
       `SELECT count() AS n FROM traces WHERE ServiceName = 'api' AND ResourceAttributes['service.namespace'] = 'feat-gift-cards.storefront' AND SpanAttributes['db.name'] = 'storefront_feat_gift_cards'`
     )
+
     const leaked = yield* count(
       `SELECT count() AS n FROM traces WHERE ResourceAttributes['service.namespace'] != 'feat-gift-cards.storefront' AND SpanAttributes['db.name'] = 'storefront_feat_gift_cards'`
     )
+
     yield* check(
       "only feat-gift-cards' services touched feat-gift-cards' database",
       ownDatabase > 0 && leaked === 0,
       `${ownDatabase} own spans, ${leaked} from other branches`
     )
+
     const starts = yield* eventually(
       `SELECT count() AS n FROM metrics_sum WHERE ServiceName = 'forkyard' AND MetricName = 'forkyard.process.starts'`
     )
+
     const ready = yield* eventually(
       `SELECT count() AS n FROM metrics_histogram WHERE ServiceName = 'forkyard' AND MetricName = 'forkyard.service.ready_ms'`
     )
+
     yield* check(
       "daemon metrics exported",
       starts > 0 && ready > 0,
       `forkyard.process.starts ${starts} points, forkyard.service.ready_ms ${ready} points`
     )
+
     const bunLogs = yield* eventually(
       `SELECT count() AS n FROM logs WHERE ServiceName = 'worker' AND ResourceAttributes['service.namespace'] = 'feat-tags.shortly' AND Body LIKE 'checked link%'`
     )
+
     const pythonLogs = yield* eventually(
       `SELECT count() AS n FROM logs WHERE ServiceName = 'worker' AND ResourceAttributes['service.namespace'] = 'feat-due-dates.taskboard' AND Body LIKE 'estimated task%'`
     )
+
     yield* check("Bun and Python apps have logs without any OTel SDK", bunLogs > 0 && pythonLogs > 0)
   })
 
@@ -614,6 +681,7 @@ const program = Effect.gen(function* () {
   yield* say(`\n${lines.filter((line) => line.startsWith("ok")).length} checks passed, ${failed} failed`)
   yield* say("tour: http://forkyard.localhost/#/tour/1")
   yield* fs.writeFileString(path.join(home, "tour-output.txt"), (yield* Ref.get(checks)).join("\n") + "\n")
+
   if (failed > 0) return yield* Effect.fail(`${failed} checks failed`)
 })
 

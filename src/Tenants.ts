@@ -29,7 +29,9 @@ const liveKey = (infra: InfraName, instance: string, tenant: string) => `${infra
 
 const adjust = (key: string, by: number) => (live: Readonly<Record<string, number>>) => {
   const count = (live[key] ?? 0) + by
+
   if (count > 0) return { ...live, [key]: count }
+
   return Object.fromEntries(Object.entries(live).filter(([other]) => other !== key))
 }
 
@@ -61,6 +63,7 @@ export class Tenants extends Context.Service<
 
       const use = (infra: InfraName, instance: string, tenant: Worktree) => {
         const key = liveKey(infra, instance, tenant.id)
+
         return Effect.acquireRelease(Ref.update(live, adjust(key, 1)).pipe(Effect.andThen(stamp(infra, instance, tenant))), () =>
           Ref.update(live, adjust(key, -1)).pipe(Effect.andThen(stamp(infra, instance, tenant)))
         )
@@ -91,6 +94,7 @@ export class Tenants extends Context.Service<
         const usages = rows.map((row) => ({ tenant: row.tenant, root: row.root, lastUsed: row.last_used }))
         const now = yield* Clock.currentTimeMillis
         const doomed = reapable(usages, yield* liveTenants(infra, instance), now, graceMillis)
+
         return yield* Effect.forEach(doomed, (tenant) =>
           decodeWorktree(rows.find((row) => row.tenant === tenant)?.worktree ?? "").pipe(Effect.orDie)
         )

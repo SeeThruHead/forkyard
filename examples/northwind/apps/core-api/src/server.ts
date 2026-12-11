@@ -8,6 +8,7 @@ const me = who("core-api")
 const redis = { host: process.env.REDIS_HOST, port: Number(process.env.REDIS_PORT) }
 const email = new Queue("email", { connection: redis })
 const nats = await connect({ servers: process.env.NATS_URL })
+
 const temporal = new Client({
   connection: await Connection.connect({ address: process.env.TEMPORAL_PLATFORM_ADDRESS }),
   namespace: process.env.TEMPORAL_PLATFORM_NAMESPACE
@@ -31,6 +32,7 @@ const placeOrder = async (body: Record<string, any>) => {
   await record(id, "placed")
   await email.add("order-confirmation", { orderId: id, to: address })
   await temporal.workflow.start("fulfilOrder", { taskQueue: "platform", workflowId: `order-${id}`, args: [id] })
+
   return { id }
 }
 
@@ -57,11 +59,13 @@ serve("core-api", Number(process.env.PORT ?? 8181), {
     await db.query("UPDATE orders SET status = 'paid' WHERE id = $1", [Number(params.id)])
     await record(Number(params.id), "marked paid", String(body.by ?? "billing"))
     nats.publish("orders.paid", JSON.stringify({ id: Number(params.id) }))
+
     return ok({ ok: true })
   },
   "POST /webhooks/kyc": async (request) => {
     const body = await readJson(request)
     await db.query("INSERT INTO kyc_events (status, handled_by) VALUES ($1, $2)", [String(body.status), me])
+
     return ok({ received: true })
   },
   "GET /kyc": async () => ok((await db.query("SELECT * FROM kyc_events ORDER BY id DESC LIMIT 10")).rows),
@@ -71,6 +75,7 @@ serve("core-api", Number(process.env.PORT ?? 8181), {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ code: url.searchParams.get("code") })
     })
+
     return ok(await response.json(), response.status)
   }
 })

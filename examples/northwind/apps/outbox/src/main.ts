@@ -10,6 +10,7 @@ const drain = async () => {
   const { rows } = await db.query<{ id: number; subject: string; payload: unknown }>(
     "SELECT id, subject, payload FROM outbox WHERE sent_at IS NULL ORDER BY id LIMIT 50"
   )
+
   await rows.reduce(
     (previous: Promise<void>, row) =>
       previous.then(async () => {
@@ -26,5 +27,7 @@ const drain = async () => {
 }
 
 serve("outbox health", Number(process.env.HEALTH_PORT ?? 3103), { "GET /health": async () => ok({ ok: true }) })
+
 setInterval(() => drain().catch((error: Error) => console.error(`outbox drain failed: ${error.message}`)), 500)
+
 console.log(`outbox ready (${me})`)

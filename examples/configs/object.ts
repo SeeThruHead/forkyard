@@ -1,6 +1,7 @@
 import { defineStack, Env, node, Postgres, Temporal } from "forkyard"
 
 const envFrom = [Env.varlock()]
+
 const routing = (urls: { readonly api: string; readonly shop: string; readonly backoffice: string }) => ({
   API_URL: urls.api,
   SHOP_URL: urls.shop,

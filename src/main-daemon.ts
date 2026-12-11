@@ -70,12 +70,16 @@ const writable = (file: string) =>
 
 const chooseHostsFile = Effect.fn("chooseHostsFile")(function* (configured: Option.Option<string>) {
   const os = yield* Os
+
   if (Option.isSome(configured)) return configured.value
+
   if (yield* localhostResolves) return undefined
+
   if (yield* writable(os.hostsFile)) return os.hostsFile
   yield* Effect.logWarning(
     `names under .localhost do not resolve here and ${os.hostsFile} is not writable: services that call each other by their forkyard URLs will fail`
   )
+
   return undefined
 })
 
@@ -121,6 +125,7 @@ export const runDaemon = Effect.fn("runDaemon")(function* (home: string) {
 
   const upgrade = Upgrade.layer({ supervised: config.supervised })
   const httpPort = yield* Option.match(config.httpPort, { onNone: () => allocatePort, onSome: (port) => Effect.succeed(Port.make(port)) })
+
   const daemon = Daemon.layer(optionsFor(home, path, yield* Os, config, yield* chooseHostsFile(config.hostsFile), httpPort)).pipe(
     Layer.provideMerge(upgrade)
   )
@@ -130,6 +135,7 @@ export const runDaemon = Effect.fn("runDaemon")(function* (home: string) {
       Effect.flatMap((services) => Upgrade.use((upgrade) => upgrade.restartRequested).pipe(Effect.provide(services)))
     )
   )
+
   if (!config.supervised) yield* Os.use((os) => os.restartInPlace)
 }, Effect.provide(Platform.layer))
 

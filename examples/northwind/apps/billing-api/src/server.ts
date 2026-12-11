@@ -2,6 +2,7 @@ import { branch, internalSecretOk, ok, pool, readJson, serve } from "@northwind/
 import { Client, Connection } from "@temporalio/client"
 
 const db = pool()
+
 const temporal = new Client({
   connection: await Connection.connect({ address: process.env.TEMPORAL_ADDRESS }),
   namespace: process.env.TEMPORAL_NAMESPACE
@@ -23,6 +24,7 @@ serve("billing-api", Number(process.env.PORT ?? 3100), {
     const { rows } = await db.query<{ id: number }>("INSERT INTO charges (order_id, amount) VALUES ($1, 14.00) RETURNING id", [orderId])
     const chargeId = rows[0]!.id
     await temporal.workflow.start("chargeOrder", { taskQueue: "billing", workflowId: `charge-${chargeId}`, args: [chargeId, orderId] })
+
     return ok({ chargeId }, 201)
   }
 })

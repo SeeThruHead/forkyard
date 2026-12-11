@@ -59,9 +59,11 @@ export class Golden extends Context.Service<
         const provision = Effect.fn("Golden.provision")(
           function* (slug: string) {
             const database = databaseFor(slug)
+
             if (yield* exists(database)) return database
 
             yield* cloneFrom(golden, database)
+
             return database
           },
           step("provision"),
@@ -75,6 +77,7 @@ export class Golden extends Context.Service<
           const target = `${databaseFor(slug)}__${name}`
 
           yield* cloneFrom(databaseFor(slug), target)
+
           return target
         }, step("snapshot"))
 
@@ -114,6 +117,7 @@ export class Golden extends Context.Service<
           readonly migrate: (database: string) => Effect.Effect<void, E, R>
         }) {
           yield* Effect.annotateCurrentSpan({ "vcs.ref.head.revision": options.commit })
+
           if ((yield* commit) === options.commit) return "up-to-date" as const
 
           yield* prepareNext()

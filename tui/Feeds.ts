@@ -9,6 +9,7 @@ export type Line = { readonly key: string; readonly at: number; readonly text: s
 export type Logs = { readonly byKey: Readonly<Record<string, ReadonlyArray<Line>>> }
 
 export type LogAction = Data.TaggedEnum<{ Lines: { readonly key: string; readonly lines: ReadonlyArray<Line> }; Reset: {} }>
+
 export const LogAction = Data.taggedEnum<LogAction>()
 
 const keepPerService = 2000
@@ -87,6 +88,7 @@ export const worktreeLogFeed = Effect.fn("Tui.worktreeLogFeed")(function* (id: W
     Ref.get(following).pipe(
       Effect.flatMap((current) => {
         if (current[key] === marker) return Effect.void
+
         return Ref.update(following, (all) => ({ ...all, [key]: marker })).pipe(
           Effect.andThen(FiberMap.run(followers, key, start.pipe(Effect.ignore)))
         )
@@ -95,7 +97,9 @@ export const worktreeLogFeed = Effect.fn("Tui.worktreeLogFeed")(function* (id: W
 
   const followService = ([name, view]: readonly [string, ServiceView]) => {
     const run = runOf(view.state)
+
     if (!run) return Effect.void
+
     return startIfNew(name, String(run.runId), followRun(sink, name, run.runId, `run #${run.run}, pid ${run.pid}`))
   }
 
@@ -103,6 +107,7 @@ export const worktreeLogFeed = Effect.fn("Tui.worktreeLogFeed")(function* (id: W
     const start = latestInfraRun(name, instance).pipe(
       Effect.flatMap((run) => (run ? followRun(sink, keyOfInfra(name), run.id, `${instance}, run #${run.n}`) : Effect.void))
     )
+
     return startIfNew(keyOfInfra(name), instance, start)
   }
 
@@ -115,6 +120,7 @@ export const worktreeLogFeed = Effect.fn("Tui.worktreeLogFeed")(function* (id: W
 
   const follow = (worktree: WorktreeView | undefined) => {
     if (!worktree) return Effect.void
+
     return Effect.forEach(Object.entries(worktree.infra), followInfra, { discard: true }).pipe(
       Effect.andThen(Effect.forEach(Object.entries(worktree.services), followService, { discard: true }))
     )

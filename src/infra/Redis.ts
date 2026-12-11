@@ -22,15 +22,19 @@ export const native = (options: Options): InfraSpec => {
   const start = Effect.fn("Redis.start")(function* (_instance: string, tools: InfraTools) {
     const listen = yield* port(name)
     yield* Effect.annotateCurrentSpan({ "db.system.name": "redis", "server.port": listen })
+
     const started = yield* tools.spawn({
       name,
       run: cmd("redis-server", "--port", String(listen), "--bind", "127.0.0.1", "--save", "", "--appendonly", "no", ...passwordArgs),
       env: {}
     })
+
     const ping = tools
       .exec({ name: "redis-cli", run: cmd("redis-cli", "-p", String(listen), ...cliAuth, "ping"), env: {}, cwd: "/" })
       .pipe(Effect.scoped)
+
     yield* readyOrExit(name, started, ping, "15 seconds")
+
     return { port: listen, env: {}, routes: {} }
   })
 
@@ -40,7 +44,9 @@ export const native = (options: Options): InfraSpec => {
       prefix: options.scope === "shared" ? `${worktree.id}:` : "",
       password: options.password
     }
+
     yield* Effect.annotateCurrentSpan({ "db.system.name": "redis", "server.port": server.port, "forkyard.redis.prefix": redis.prefix })
+
     return options.env?.(redis) ?? { REDIS_URL: redis.url, REDIS_PREFIX: redis.prefix }
   })
 

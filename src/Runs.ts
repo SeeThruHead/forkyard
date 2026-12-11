@@ -14,6 +14,7 @@ const RunRow = Schema.Struct({
   ended_at: Schema.NullOr(Schema.Number),
   exit_code: Schema.NullOr(Schema.Int)
 })
+
 type RunRow = typeof RunRow.Type
 
 const LineRow = Schema.Struct({ run_id: RunId, seq: Schema.Int, at: Schema.Number, line: Schema.String })
@@ -33,7 +34,9 @@ const toInfo = (row: RunRow): RunInfo => {
   }
 
   if (row.ended_at === null) return RunInfo.cases.Running.make(base)
+
   if (row.exit_code === null) return RunInfo.cases.Stopped.make({ ...base, endedAt: row.ended_at })
+
   return RunInfo.cases.Exited.make({ ...base, endedAt: row.ended_at, exitCode: row.exit_code })
 }
 
@@ -62,6 +65,7 @@ export class Runs extends Context.Service<
 
       const insert = Effect.fnUntraced(function* (run: NewRun) {
         const now = yield* Clock.currentTimeMillis
+
         const rows = yield* sql`
           INSERT INTO runs (worktree, service, n, pid, command, started_at)
           VALUES (

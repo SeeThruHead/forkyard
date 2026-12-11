@@ -18,6 +18,7 @@ const declared = Effect.fnUntraced(function* <A, E>(program: Effect.Effect<A, E,
   const builder = StackBuilder.of({ add: (node) => Ref.update(nodes, (all) => [...all, node]) })
 
   yield* program.pipe(Effect.provideService(StackBuilder, builder), Effect.provideService(CurrentWorktree, worktree))
+
   return yield* Ref.get(nodes)
 })
 
@@ -31,6 +32,7 @@ describe("process model", () => {
           Service.task("migrate", { run: "pnpm run db:migrate", watch: watch("db/migrations/**") })
         ])
       )
+
       const shapes = nodes.map(
         Node.$match({
           Service: (service): ReadonlyArray<string> => [service.name, service.exposure._tag, service.lifecycle._tag],

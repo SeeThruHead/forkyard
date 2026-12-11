@@ -42,20 +42,26 @@ type Options = {
 
 const firstFree = (ports: ReadonlyArray<Port>, isFree: (port: Port) => Effect.Effect<boolean>): Effect.Effect<Option.Option<Port>> => {
   const [port, ...rest] = ports
+
   if (port === undefined) return Effect.succeedNone
+
   return isFree(port).pipe(Effect.flatMap((free) => (free ? Effect.succeedSome(port) : firstFree(rest, isFree))))
 }
 
 const choosePort = Effect.fn("Proxy.choosePort")(function* (options: Options, isFree: (port: Port) => Effect.Effect<boolean>) {
   if (Option.isSome(options.port)) {
     if (yield* isFree(options.port.value)) return options.port.value
+
     return yield* new ProxyPortTaken({
       message: `port ${options.port.value} is already in use by another program, so forkyard's proxy cannot serve its URLs there. Stop that program, or change FORKYARD_PROXY_PORT.`
     })
   }
+
   const preferred = yield* firstFree(preferredPorts, isFree)
   const port = Option.isSome(preferred) ? preferred.value : yield* allocatePort
+
   if (port !== preferredPorts[0]) yield* Effect.logWarning(`port 80 is in use by another program, so forkyard's URLs use port ${port}`)
+
   return port
 })
 
@@ -70,6 +76,7 @@ export const layer = (options: Options) =>
       const tools = toolsFor(proc, "forkyard")
       const container = (port: Port) => forkyardName("traefik", port)
       const removeOwnProxy = (port: Port) => (options.mode === "docker" ? removeContainer(tools, container(port)) : Effect.void)
+
       const isFree = (port: Port) =>
         removeOwnProxy(port).pipe(
           Effect.andThen(takenOnLoopback(port)),
@@ -81,6 +88,7 @@ export const layer = (options: Options) =>
       const metricsHost = `metrics.${options.dashboardHost}`
       yield* router.expose({ host: options.dashboardHost, port: options.dashboardPort })
       yield* router.expose({ host: metricsHost, port, builtIn: "prometheus@internal" })
+
       const proxy = yield* options.mode === "binary"
         ? tools.spawn({ name: "traefik", run: cmd("traefik", ...traefikArgs(port, path.resolve(options.traefikDir))), env: {} })
         : dockerContainer(tools, {
@@ -94,8 +102,10 @@ export const layer = (options: Options) =>
               ...traefikArgs(networking.listenPort(port), "/etc/traefik/dynamic")
             ]
           })
+
       yield* reportExit(proxy)
       yield* Effect.annotateCurrentSpan({ "server.port": port })
+
       return ProxyAddress.of({ port, url: (host) => proxiedUrl(host, port), metricsHost })
     }).pipe(Effect.withSpan("Proxy.start"))
   )

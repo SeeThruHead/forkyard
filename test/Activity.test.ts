@@ -10,6 +10,7 @@ describe("activity", () => {
       'traefik_router_requests_total{code="200",method="POST",protocol="http",router="api-feat-shop-localhost@file",service="api-feat-shop-localhost@file"} 1e+00',
       'traefik_service_requests_total{code="200",method="GET",protocol="http",service="admin-feat-shop-localhost@file"} 99'
     ].join("\n")
+
     expect(requestsByRoute(metrics)).toEqual({ "admin-feat-shop-localhost": 15, "api-feat-shop-localhost": 1 })
   })
 })

@@ -15,13 +15,18 @@ const sendConfirmation = async (orderId: number, to: string) => {
 }
 
 const worker = new Worker("email", async (job) => sendConfirmation(job.data.orderId, job.data.to), { connection })
+
 await new Queue("maintenance", { connection }).upsertJobScheduler("hourly-cleanup", { every: 3_600_000 })
+
 const cron = new Worker("maintenance", async () => console.log("hourly cleanup ran"), { connection })
 
 console.log(`jobs ready: queues email, maintenance (${me})`)
+
 const shutdown = async () => {
   await Promise.all([worker.close(), cron.close()])
   process.exit(0)
 }
+
 process.on("SIGTERM", shutdown)
+
 process.on("SIGINT", shutdown)

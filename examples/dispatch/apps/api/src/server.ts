@@ -27,6 +27,7 @@ const json = (response: ServerResponse, status: number, body: unknown) => {
 
 const readJson = async (request: IncomingMessage) => {
   const text = Buffer.concat((await request.toArray()) as Array<Buffer>).toString()
+
   return text ? JSON.parse(text) : {}
 }
 
@@ -42,11 +43,14 @@ const info = async () => ({
 
 const createDelivery = async (request: IncomingMessage) => {
   const body = await readJson(request)
+
   const { rows } = await pool.query<{ id: number }>("INSERT INTO deliveries (address) VALUES ($1) RETURNING id", [
     String(body.address ?? "1 Main St")
   ])
+
   const id = rows[0]!.id
   await temporal.workflow.start("dispatchDelivery", { taskQueue: queues.dispatch, workflowId: `delivery-${id}`, args: [id] })
+
   return { id, workflowId: `delivery-${id}` }
 }
 
@@ -59,6 +63,7 @@ const routes: Record<string, (request: IncomingMessage, response: ServerResponse
 
 const handle = async (request: IncomingMessage, response: ServerResponse) => {
   const route = routes[`${request.method} ${new URL(request.url ?? "/", "http://x").pathname}`]
+
   if (!route) return json(response, 404, { error: "not found" })
   await route(request, response).catch((error: Error) => json(response, 500, { error: error.message }))
 }

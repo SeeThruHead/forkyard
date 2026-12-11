@@ -13,6 +13,7 @@ export class Backend extends Context.Service<
     Backend,
     Effect.gen(function* () {
       const apiUrl = yield* Config.String("API_URL")
+
       const client = (yield* HttpClient.HttpClient).pipe(
         HttpClient.mapRequest(HttpClientRequest.prependUrl(apiUrl)),
         HttpClient.filterStatusOk

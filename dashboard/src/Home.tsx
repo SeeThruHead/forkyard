@@ -42,21 +42,27 @@ const sharedInfra = (worktrees: ReadonlyArray<WorktreeView>) => {
       view.scope === "shared" ? Result.succeed({ name, view, key: `${name}|${infraInstance(view)}` }) : Result.failVoid
     )
   )
+
   return [...new Set(all.map((item) => item.key))].map((key) => {
     const users = all.filter((item) => item.key === key)
+
     return { ...users[0]!, users: users.length }
   })
 }
 
 const repoTone = (failed: number, busy: number) => {
   if (failed > 0) return "c-Failed"
+
   if (busy > 0) return "c-Starting"
+
   return "c-Ready"
 }
 
 const levelTone = (level: string) => {
   if (level === "Warn") return "c-Starting"
+
   if (level === "Error") return "c-Failed"
+
   return "faint"
 }
 
@@ -64,6 +70,7 @@ const canRestart = ServiceView.match({ Http: () => true, Worker: () => true, Tas
 
 const Processes = ({ worktree, usage }: { readonly worktree: WorktreeView; readonly usage: UsageMap }) => {
   const restart = useAtomSet(restartAtom)
+
   return (
     <div className="procs">
       {Object.entries(worktree.services).map(([name, view]) => {
@@ -72,6 +79,7 @@ const Processes = ({ worktree, usage }: { readonly worktree: WorktreeView; reado
         const url = serviceUrl(view)
         const shared = sharedLabel(view)
         const tone = shared ? "shared" : `c-${view.state._tag}`
+
         return (
           <div className="proc" key={name}>
             <span className={tone}>●</span>
@@ -239,6 +247,7 @@ const Repo = ({
 const DaemonLog = () => {
   const result = useAtomValue(daemonLogAtom)
   const lines = AsyncResult.isSuccess(result) ? result.value : []
+
   return (
     <pre className="logview">
       {lines.slice(-200).map((line, index) => (

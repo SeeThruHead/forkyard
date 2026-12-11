@@ -14,8 +14,10 @@ const samplesOf = (metrics: string): ReadonlyArray<Sample> => Array.filterMap(me
 
 const sampleOf = (line: string) => {
   const match = requestLine.exec(line.trim())
+
   if (match === null) return Result.failVoid
   const [, route = "", count = "0"] = match
+
   return Result.succeed<Sample>({ route, requests: Number(count) })
 }
 
@@ -33,7 +35,9 @@ const advance =
     Object.fromEntries(
       Object.entries(counts).map(([route, requests]) => {
         const before = seen[route]
+
         if (before && before.requests === requests) return [route, before]
+
         return [route, { requests, since: now }]
       })
     )
@@ -69,6 +73,7 @@ export class Activity extends Context.Service<
         Effect.all([SubscriptionRef.get(seen), Clock.currentTimeMillis]).pipe(
           Effect.map(([all, now]) => {
             const last = all[routeId(host)]
+
             return last ? now - last.since : undefined
           })
         )

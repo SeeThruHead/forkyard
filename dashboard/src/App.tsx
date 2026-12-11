@@ -15,6 +15,7 @@ const Totals = ({ snapshot, usage }: { readonly snapshot: Snapshot; readonly usa
   const worktrees = Object.values(snapshot)
   const processes = worktrees.reduce((sum, worktree) => sum + Object.keys(worktree.services).length, 0)
   const total = usageOfPids(usage, distinctPids(worktrees))
+
   return (
     <>
       <span className="totals">
@@ -45,18 +46,24 @@ const Page = ({ snapshot, usage }: { readonly snapshot: Snapshot; readonly usage
   const [view, ...rest] = useRoute()
   const id = WorktreeId.makeOption(rest[0] ?? "")
   const worktree = Option.match(id, { onNone: () => undefined, onSome: (value) => snapshot[value] })
+
   const ids = Object.values(snapshot)
     .filter((other) => other.project === worktree?.project)
     .sort(worktreeOrder)
     .map((other) => other.id)
 
   if (view === "tour") return <Tour snapshot={snapshot} step={Number(rest[0] ?? 1)} />
+
   if (view === "compare") return <Compare snapshot={snapshot} project={rest[0] ?? ""} service={rest[1] ?? ""} />
+
   if (view !== "wt") {
     document.title = "forkyard"
+
     return <Home snapshot={snapshot} usage={usage} />
   }
+
   if (!worktree) return <p className="empty">{rest[0]} is not running.</p>
+
   return <WorktreePage worktree={worktree} ids={ids} usage={usage} selected={rest[1] ?? "all"} showEnv={rest[2] === "env"} />
 }
 

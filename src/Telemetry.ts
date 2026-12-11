@@ -8,7 +8,9 @@ export const parseHeaders = (raw: string): Readonly<Record<string, string>> => O
 
 const headerOf = (pair: string) => {
   const [key = "", ...value] = pair.split("=")
+
   if (value.length === 0 || key.trim() === "") return Result.failVoid
+
   return Result.succeed([key.trim(), value.join("=").trim()] as const)
 }
 

@@ -18,6 +18,7 @@ const Missing = ({ what }: { readonly what: string }) => <p className="empty">{w
 
 const versionOf = (worktree: WorktreeView, service: ServiceName) => {
   const view = worktree.services[service]
+
   return view ? `${runOf(view.state)?.run ?? 0}-${stateLabel(view.state)}` : "none"
 }
 
@@ -26,6 +27,7 @@ const LiveLogs = ({ worktree, service }: { readonly worktree: WorktreeView; read
   const version = versionOf(worktree, service)
 
   if (!worktree.services[service]) return <Missing what={service} />
+
   return <Logs key={version} owner={ownerOfWorktree(worktree.id)} service={service} version={version} runId={runId} onPick={setRunId} />
 }
 
@@ -36,6 +38,7 @@ const web = ServiceName.make("web")
 const TemporalLink = ({ worktree }: { readonly worktree: WorktreeView }) => {
   const view = worktree.infra[InfraName.make("temporal")]
   const url = view ? infraUrl(view) : undefined
+
   return url ? (
     <a href={url} target="_blank" rel="noreferrer">
       Temporal UI
@@ -143,7 +146,9 @@ const steps: ReadonlyArray<Step> = [
     title: "Where every env value came from",
     body: ({ pick }) => {
       const worktree = pick("storefront", "feat-gift-cards")
+
       if (!worktree) return <Missing what="storefront feat-gift-cards" />
+
       return (
         <>
           <p>
@@ -162,7 +167,9 @@ const steps: ReadonlyArray<Step> = [
     title: "Restart one thing, keep every log",
     body: ({ pick }) => {
       const worktree = pick("storefront", "fix-checkout")
+
       if (!worktree) return <Missing what="storefront fix-checkout" />
+
       return (
         <>
           <p>
@@ -182,6 +189,7 @@ const steps: ReadonlyArray<Step> = [
     title: "A Bun app that uses .env files",
     body: ({ project, pick }) => {
       const worktree = pick("shortly", "feat-tags") ?? project("shortly")[0]
+
       return (
         <>
           <p>
@@ -205,6 +213,7 @@ const steps: ReadonlyArray<Step> = [
     title: "A Python app configured by docker compose",
     body: ({ project, pick }) => {
       const worktree = pick("taskboard", "feat-due-dates") ?? project("taskboard")[0]
+
       return (
         <>
           <p>
@@ -264,6 +273,7 @@ const allSteps: ReadonlyArray<Step> = [...steps, telemetryStep]
 export const Tour = ({ snapshot, step }: { readonly snapshot: Snapshot; readonly step: number }) => {
   const index = Math.min(Math.max(step, 1), allSteps.length) - 1
   const current = allSteps[index]!
+
   const context: Context = {
     snapshot,
     project: (name) =>
@@ -272,6 +282,7 @@ export const Tour = ({ snapshot, step }: { readonly snapshot: Snapshot; readonly
         .sort(branchOrder),
     pick: (project, branch) => Object.values(snapshot).find((worktree) => worktree.project === project && worktree.branch === branch)
   }
+
   return (
     <div className="tour">
       <div className="steps">

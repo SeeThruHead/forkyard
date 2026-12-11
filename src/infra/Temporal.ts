@@ -28,6 +28,7 @@ export const dev = (options: Options): InfraSpec => {
     const http = yield* port(name)
     const namespaces = options.scope === "worktree" ? options.namespaces.flatMap((namespace) => ["--namespace", namespace]) : []
     yield* Effect.annotateCurrentSpan({ "server.port": grpc, "forkyard.temporal.ui_port": ui, "forkyard.temporal.http_port": http })
+
     const started = yield* tools.spawn({
       name,
       run: cmd(
@@ -48,13 +49,16 @@ export const dev = (options: Options): InfraSpec => {
       ),
       env: {}
     })
+
     yield* readyOrExit(name, started, fetchOk(`http://127.0.0.1:${http}/api/v1/namespaces`), "60 seconds")
     yield* readyOrExit(name, started, fetchOk(`http://127.0.0.1:${ui}/`), "30 seconds")
+
     return { port: grpc, env: { TEMPORAL_HTTP_PORT: String(http) }, routes: { [name]: ui } }
   })
 
   const tenant = Effect.fn("Temporal.tenant")(function* (server: InfraServer, worktree: Worktree, tools: InfraTools) {
     const namespace = (base: string) => (options.scope === "shared" ? `${worktree.id}-${base}` : base)
+
     const create = (base: string) =>
       tools
         .exec({
@@ -68,6 +72,7 @@ export const dev = (options: Options): InfraSpec => {
           Effect.asVoid,
           Effect.catchIf(alreadyExists, () => Effect.void)
         )
+
     if (options.scope === "shared") yield* Effect.forEach(options.namespaces, create, { discard: true })
 
     const tenant: TemporalTenant = {
@@ -76,16 +81,19 @@ export const dev = (options: Options): InfraSpec => {
       uiUrl: server.urls[name] ?? "",
       namespace
     }
+
     yield* Effect.annotateCurrentSpan({
       "server.address": tenant.address,
       "forkyard.temporal.namespaces": options.namespaces.map(namespace).join(", ")
     })
+
     const defaults: Env = Object.fromEntries([
       ["TEMPORAL_ADDRESS", tenant.address],
       ["TEMPORAL_HTTP_URL", tenant.httpUrl],
       ["TEMPORAL_UI_URL", tenant.uiUrl],
       ...options.namespaces.map((base) => [`TEMPORAL_NAMESPACE_${upperSnake(base)}`, namespace(base)])
     ])
+
     return { ...defaults, ...options.env?.(tenant) }
   })
 

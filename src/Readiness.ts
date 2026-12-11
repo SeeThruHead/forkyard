@@ -11,7 +11,9 @@ export type Exits = {
 
 const lastAnswer = (error: unknown) => {
   if (Predicate.isTagged(error, "TimeoutError")) return "it did not answer"
+
   if (error instanceof Error) return error.message
+
   return String(error)
 }
 

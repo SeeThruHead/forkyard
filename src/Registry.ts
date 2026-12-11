@@ -11,6 +11,7 @@ export const ProcessRow = Schema.Struct({
   boot_minute: Schema.Int,
   started_at: Schema.NullOr(Schema.Number)
 })
+
 export type ProcessRow = typeof ProcessRow.Type
 
 export const DesiredWorktree = Schema.Struct({
@@ -20,6 +21,7 @@ export const DesiredWorktree = Schema.Struct({
   profile: Schema.String,
   stack_file: AbsolutePath
 })
+
 export type DesiredWorktree = typeof DesiredWorktree.Type
 
 const NamedFolder = Schema.Struct({ slug: Schema.String, root: Schema.String })
@@ -28,7 +30,9 @@ const isNameFrom = (name: string, base: string) => name === base || new RegExp(`
 
 export const firstFreeName = (base: BranchSlug, project: ProjectName, taken: ReadonlySet<string>, attempt = 1): BranchSlug => {
   const name = BranchSlug.make(attempt === 1 ? base : `${base}-${attempt}`)
+
   if (!taken.has(worktreeId(name, project))) return name
+
   return firstFreeName(base, project, taken, attempt + 1)
 }
 
@@ -83,6 +87,7 @@ export class Registry extends Context.Service<
           yield* sql`DELETE FROM processes`.pipe(Effect.orDie)
 
           yield* Effect.annotateCurrentSpan({ "forkyard.reaped": alive.length, "forkyard.stale_rows": rows.length - candidates.length })
+
           return {
             reaped: alive.length,
             previousDaemons: [
@@ -104,6 +109,7 @@ export class Registry extends Context.Service<
           boot_minute: identity.bootMinute,
           started_at: (yield* os.startedAt(process.pid)) ?? null
         }
+
         const insert = sql`INSERT OR REPLACE INTO processes ${sql.insert(row)}`.pipe(Effect.orDie)
         const remove = sql`DELETE FROM processes WHERE pid = ${process.pid} AND daemon_id = ${identity.daemonId}`.pipe(Effect.orDie)
 
@@ -120,13 +126,17 @@ export class Registry extends Context.Service<
       const nameFor = Effect.fn("Registry.nameFor")(function* (root: AbsolutePath, project: ProjectName, base: BranchSlug) {
         const rows = yield* folders
         const mine = rows.find((row) => row.root === root)?.slug
+
         const others = yield* Effect.filter(
           rows.filter((row) => row.root !== root),
           (row) => stillExists(row.root)
         )
+
         const taken = new Set(others.map((row) => row.slug))
         const kept = mine?.slice(0, -(project.length + 1))
+
         if (mine && kept && isNameFrom(kept, base) && !taken.has(mine)) return BranchSlug.make(kept)
+
         return firstFreeName(base, project, taken)
       })
 

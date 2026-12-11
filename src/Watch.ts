@@ -11,7 +11,9 @@ const ignored = (path: string) => path.split("/").some((segment) => segment === 
 export const targetOf = (glob: string): Target => {
   const segments = glob.split("/")
   const firstWildcard = segments.findIndex(hasWildcard)
+
   if (firstWildcard === -1) return { directory: segments.slice(0, -1).join("/") || ".", recursive: false }
+
   return { directory: segments.slice(0, firstWildcard).join("/") || ".", recursive: true }
 }
 
@@ -24,6 +26,7 @@ const existingAncestor = Effect.fnUntraced(function* (
   const absolute = path.join(root, directory)
 
   if (directory === "." || (yield* fs.exists(absolute).pipe(Effect.orElseSucceed(() => false)))) return directory
+
   return yield* existingAncestor(root, path.dirname(directory))
 })
 

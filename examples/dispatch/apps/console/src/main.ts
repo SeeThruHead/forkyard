@@ -1,4 +1,5 @@
 type DeliveryEvent = { readonly step: string; readonly namespace: string; readonly handledBy: string }
+
 type Delivery = {
   readonly id: number
   readonly address: string
@@ -29,4 +30,5 @@ form.addEventListener("submit", async (event) => {
 })
 
 setInterval(refresh, 1000)
+
 await refresh()

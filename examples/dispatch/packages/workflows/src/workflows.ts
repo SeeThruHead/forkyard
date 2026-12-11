@@ -7,6 +7,7 @@ export async function dispatchDelivery(deliveryId: number): Promise<string> {
   const { pickCourier, requestCharge } = proxyActivities<DispatchActivities>(timeouts)
   const courier = await pickCourier(deliveryId)
   await requestCharge(deliveryId)
+
   return courier
 }
 
@@ -23,5 +24,6 @@ export async function sendReceipt(deliveryId: number): Promise<void> {
 
 export async function reconcile(): Promise<number> {
   const activities = proxyActivities<DispatchActivities>(timeouts)
+
   return activities.reconcile()
 }

@@ -36,7 +36,9 @@ const scopedProcesses = {
   create: (context) => ({
     ImportDeclaration: (node) => {
       if (fileIs(context, "src/Proc.ts")) return
+
       if (fileIs(context, "src/platform/Os.ts")) return
+
       if (spawnerModules.includes(node.source.value))
         context.report({
           node,
@@ -57,6 +59,7 @@ const scopedProcesses = {
           node,
           message: `Effect.${propertyName(node)} runs work outside a scope. Use forkScoped, a FiberMap, or run the program once at the entry point.`
         })
+
       if (
         node.object.type === "Identifier" &&
         node.object.name === "process" &&
@@ -74,6 +77,7 @@ const scopedProcesses = {
 
 const isGenWrapperBody = (body) => {
   if (isEffectCall(body, ["gen"])) return true
+
   return (
     body?.type === "CallExpression" &&
     body.callee.type === "MemberExpression" &&
@@ -85,11 +89,13 @@ const isGenWrapperBody = (body) => {
 const returnedExpression = (fn) => {
   if (fn.body.type !== "BlockStatement") return fn.body
   const [only] = fn.body.body
+
   return fn.body.body.length === 1 && only.type === "ReturnStatement" ? only.argument : undefined
 }
 
 const isNamedFunction = (node) => {
   if (node.type === "FunctionDeclaration") return true
+
   return ["VariableDeclarator", "Property", "PropertyDefinition", "MethodDefinition"].includes(node.parent?.type)
 }
 
@@ -101,13 +107,16 @@ const noGenWrapper = {
   create: (context) => {
     const check = (node) => {
       if (node.generator) return
+
       if (!isNamedFunction(node)) return
+
       if (isGenWrapperBody(returnedExpression(node)))
         context.report({
           node,
           message: 'This function only wraps Effect.gen. Write it as Effect.fn("Module.name")(function*(...) {...}) or Effect.fnUntraced.'
         })
     }
+
     return { ArrowFunctionExpression: check, FunctionExpression: check, FunctionDeclaration: check }
   }
 }
@@ -129,6 +138,7 @@ const noHandWrittenTag = {
   create: (context) => ({
     Property: (node) => {
       if (node.parent?.type !== "ObjectExpression") return
+
       if (keyName(node.key) === "_tag")
         context.report({
           node,
@@ -145,6 +155,7 @@ const noHandWrittenTag = {
     },
     BinaryExpression: (node) => {
       if (!comparisons.includes(node.operator)) return
+
       if (isTagRead(node.left) || isTagRead(node.right))
         context.report({
           node,
@@ -172,6 +183,7 @@ const noFilterMap = {
   create: (context) => ({
     CallExpression: (node) => {
       if (!isMethodCall(node, "map")) return
+
       if (isMethodCall(node.callee.object, "filter"))
         context.report({
           node,
@@ -183,12 +195,14 @@ const noFilterMap = {
 
 const returnedValues = (fn) => {
   if (fn.body.type !== "BlockStatement") return [fn.body]
+
   return fn.body.body.flatMap((statement) => (statement.type === "ReturnStatement" ? [statement.argument] : []))
 }
 
 const spreadsName = (node, name) => {
   if (!["ObjectExpression", "ArrayExpression"].includes(node?.type)) return false
   const items = node.type === "ObjectExpression" ? node.properties : node.elements
+
   return items.some((item) => item?.type === "SpreadElement" && item.argument.type === "Identifier" && item.argument.name === name)
 }
 
@@ -203,9 +217,12 @@ const noAccumulatingSpread = {
     CallExpression: (node) => {
       if (!isMethodCall(node, "reduce")) return
       const [reducer] = node.arguments
+
       if (!["ArrowFunctionExpression", "FunctionExpression"].includes(reducer?.type)) return
       const accumulator = reducer.params[0]
+
       if (accumulator?.type !== "Identifier") return
+
       if (returnedValues(reducer).some((value) => spreadsName(unwrapped(value), accumulator.name)))
         context.report({
           node,
@@ -226,6 +243,7 @@ const noDoubleCast = {
   create: (context) => ({
     TSAsExpression: (node) => {
       if (node.expression.type !== "TSAsExpression") return
+
       if (isWideType(node.expression.typeAnnotation))
         context.report({
           node,

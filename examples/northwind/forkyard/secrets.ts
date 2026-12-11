@@ -11,6 +11,7 @@ export const secretsStore = (options: { readonly secret: string; readonly pick: 
   label: `secrets ${options.secret}`,
   load: Effect.fn("secretsStore.load")(function* (context: Env.EnvLoadContext) {
     const text = yield* context.readFile(`${context.root}/${storeFile}`)
+
     if (Option.isNone(text)) return yield* new Env.EnvError({ source: options.secret, message: `${storeFile} not found` })
 
     const store = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Store))(text.value).pipe(Effect.mapError(failure(options.secret)))
@@ -19,6 +20,7 @@ export const secretsStore = (options: { readonly secret: string; readonly pick: 
     return Object.fromEntries(
       options.pick.flatMap((key) => {
         const value = values[key]
+
         return value === undefined ? [] : [[key, { value, sensitive: true }] as const]
       })
     )

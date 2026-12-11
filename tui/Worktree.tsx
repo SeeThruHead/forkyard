@@ -49,6 +49,7 @@ const allLines = (logs: Logs): ReadonlyArray<Line> =>
 
 const linesFor = (entry: WorktreeEntry, logs: Logs, daemon: ReadonlyArray<Line>): ReadonlyArray<Line> => {
   const ofEntry = (): ReadonlyArray<Line> => logs.byKey[entryKey(entry)] ?? []
+
   return WorktreeEntry.$match(entry, {
     All: () => allLines(logs),
     Processes: ofEntry,
@@ -62,6 +63,7 @@ const matches = (filter: string) => (line: Line) => filter === "" || line.text.t
 
 const EntryRow = ({ entry, selected }: { readonly entry: WorktreeEntry; readonly selected: boolean }) => {
   const { label, icon, color, state } = lookOf(entry)
+
   return (
     <Text wrap="truncate" {...(selected ? { backgroundColor: theme.selectedBg } : {})}>
       <Text color={color}>{`${icon} `}</Text>
@@ -75,7 +77,9 @@ const EntryRow = ({ entry, selected }: { readonly entry: WorktreeEntry; readonly
 
 const Highlighted = ({ text, filter }: { readonly text: string; readonly filter: string }): ReactNode => {
   const at = filter === "" ? -1 : text.toLowerCase().indexOf(filter.toLowerCase())
+
   if (at === -1) return text
+
   return (
     <Text>
       {text.slice(0, at)}
@@ -126,6 +130,7 @@ const ServiceLine = ({ name, view, usage }: { readonly name: string; readonly vi
   const shared = sharedLabel(view)
   const note = [shared, serviceUrl(view) ?? stateDetail(view.state) ?? ""].filter(Boolean).join("  ")
   const figures = shared ? theme.shared : theme.text
+
   return (
     <Text wrap="truncate">
       <Text color={shared ? theme.shared : theme.text}>{pad(name, 22)}</Text>
@@ -191,21 +196,28 @@ export const Worktree = ({
     setScroll(0)
     setEnv(undefined)
   }
+
   const move = (step: number) => select(Math.max(0, Math.min(entries.length - 1, selected + step)))
+
   const restart = () => {
     if (!service) return setNotice("pick a service to restart")
     setNotice(`restarting ${service.name}…`)
     onRestart(service.name)
   }
+
   const toggleEnv = () => {
     if (env) return setEnv(undefined)
+
     if (!service) return setNotice("pick a service to see its env")
     void onEnv(service.name).then(setEnv, (error: unknown) => setNotice(String(error)))
   }
+
   const open = () => {
     const url = service ? serviceUrl(service.view) : undefined
+
     if (url) onOpenUrl(url)
   }
+
   const clearFilter = () => {
     setFilter("")
     setTyping(false)
@@ -221,19 +233,29 @@ export const Worktree = ({
     { label: " ⤓ follow ", action: () => setScroll(0) },
     { label: " q quit ", action: onQuit }
   ])
+
   const header = { previous: 24, next: 26 }
 
   const onMouse = (event: Mouse) => {
     const inSidebar = event.x <= sidebarWidth
+
     if (isWheel(event) && inSidebar) return move(isWheelDown(event) ? 1 : -1)
+
     if (isWheel(event))
       return setScroll((current) => (isWheelDown(event) ? Math.max(0, current - 3) : Math.min(visible.length, current + 3)))
+
     if (!isClick(event)) return
+
     if (event.y === 1 && event.x >= 10 && event.x <= 22) return onBack()
+
     if (event.y === 1 && Math.abs(event.x - header.previous) <= 1) return onSwitch(-1)
+
     if (event.y === 1 && Math.abs(event.x - header.next) <= 1) return onSwitch(1)
+
     if (event.y === rows) return clickedButton(buttons, event.x)?.action()
+
     if (inSidebar && event.y >= firstRow && event.y < firstRow + listRows) return select(listOffset + event.y - firstRow)
+
     if (!inSidebar && event.y === firstRow && filter) return clearFilter()
   }
 
@@ -241,27 +263,46 @@ export const Worktree = ({
 
   useInput((input, key) => {
     if (isMouseInput(input)) return
+
     if (typing && key.return) return setTyping(false)
+
     if (typing && key.escape) return clearFilter()
+
     if (typing && (key.backspace || key.delete)) return setFilter((current) => current.slice(0, -1))
+
     if (typing) return setFilter((current) => current + input)
+
     if (input === "q" || (key.ctrl && input === "c")) return onQuit()
+
     if (key.escape && filter) return clearFilter()
+
     if (key.escape || key.leftArrow || input === "h") return onBack()
+
     if (key.upArrow || input === "k") return move(-1)
+
     if (key.downArrow || input === "j") return move(1)
+
     if (input === "/") return setTyping(true)
+
     if (input === "r") return restart()
+
     if (input === "e") return toggleEnv()
+
     if (input === "o") return open()
+
     if (input === "[") return onSwitch(-1)
+
     if (input === "]") return onSwitch(1)
+
     if (input === "u" || key.pageUp) return setScroll((current) => Math.min(visible.length, current + height))
+
     if (input === "d" || key.pageDown) return setScroll((current) => Math.max(0, current - height))
+
     if (input === "G") return setScroll(0)
   })
 
   const detail = service ? [serviceUrl(service.view), stateDetail(service.view.state)].filter(Boolean).join("  ") : ""
+
   const logView = () => (
     <Box flexDirection="column">
       {shown.map((line, index) => (
@@ -269,8 +310,10 @@ export const Worktree = ({
       ))}
     </Box>
   )
+
   const main = () => {
     if (env) return <EnvTable vars={env} />
+
     return WorktreeEntry.$match(entry, {
       All: logView,
       Processes: () => <ProcessTable worktree={worktree} usage={usage} />,

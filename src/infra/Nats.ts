@@ -26,6 +26,7 @@ export const docker = (options: Options): InfraSpec => {
       name: containerName(name, instance),
       args: ["-p", publish(client, 4222), "-p", publish(monitor, 8222), image, "-js", "-m", "8222"]
     })
+
     yield* readyOrExit(name, started, fetchOk(`http://${dockerReach}:${monitor}/healthz?js-enabled-only=true`), "30 seconds")
 
     return { port: client, env: { NATS_MONITOR_PORT: String(monitor) }, routes: {} }
@@ -37,7 +38,9 @@ export const docker = (options: Options): InfraSpec => {
       monitorUrl: `http://${dockerReach}:${server.env.NATS_MONITOR_PORT}`,
       subjectPrefix: options.scope === "shared" ? `${worktree.id}.` : ""
     }
+
     yield* Effect.annotateCurrentSpan({ "messaging.system": "nats", "server.port": server.port })
+
     return options.env?.(nats) ?? { NATS_URL: nats.url, NATS_MONITOR_URL: nats.monitorUrl, NATS_SUBJECT_PREFIX: nats.subjectPrefix }
   })
 

@@ -6,6 +6,7 @@ export const RunRef = Schema.Struct({
   run: RunNumber,
   pid: Pid
 })
+
 export type RunRef = typeof RunRef.Type
 
 export const ServiceState = Schema.TaggedUnion({
@@ -17,6 +18,7 @@ export const ServiceState = Schema.TaggedUnion({
   Done: { run: RunRef },
   Failed: { reason: Schema.String, run: Schema.optional(RunRef) }
 })
+
 export type ServiceState = typeof ServiceState.Type
 
 const sharedWith = { sharedWith: Schema.optional(WorktreeId), asleep: Schema.optional(Schema.Boolean) }
@@ -26,9 +28,11 @@ export const ServiceView = Schema.TaggedUnion({
   Worker: { state: ServiceState, ...sharedWith },
   Task: { state: ServiceState, ...sharedWith }
 })
+
 export type ServiceView = typeof ServiceView.Type
 
 export const InfraScope = Schema.Literals(["shared", "worktree"])
+
 export type InfraScope = typeof InfraScope.Type
 
 export const InfraView = Schema.TaggedUnion({
@@ -36,6 +40,7 @@ export const InfraView = Schema.TaggedUnion({
   InfraReady: { scope: InfraScope, instance: Schema.String, url: Schema.optional(Schema.String) },
   InfraFailed: { scope: InfraScope, reason: Schema.String }
 })
+
 export type InfraView = typeof InfraView.Type
 
 export const WorktreeView = Schema.Struct({
@@ -47,9 +52,11 @@ export const WorktreeView = Schema.Struct({
   services: Schema.Record(ServiceName, ServiceView),
   infra: Schema.Record(InfraName, InfraView)
 })
+
 export type WorktreeView = typeof WorktreeView.Type
 
 export const Snapshot = Schema.Record(WorktreeId, WorktreeView)
+
 export type Snapshot = typeof Snapshot.Type
 
 export const RunLine = Schema.Struct({
@@ -58,6 +65,7 @@ export const RunLine = Schema.Struct({
   at: Schema.Number,
   line: Schema.String
 })
+
 export type RunLine = typeof RunLine.Type
 
 export const LogLine = Schema.Struct({
@@ -65,6 +73,7 @@ export const LogLine = Schema.Struct({
   owner: ProcessOwner,
   service: Schema.String
 })
+
 export type LogLine = typeof LogLine.Type
 
 const runFields = {
@@ -82,6 +91,7 @@ export const RunInfo = Schema.TaggedUnion({
   Exited: { ...runFields, endedAt: Schema.Number, exitCode: Schema.Int },
   Stopped: { ...runFields, endedAt: Schema.Number }
 })
+
 export type RunInfo = typeof RunInfo.Type
 
 export const EnvVar = Schema.Struct({
@@ -92,6 +102,7 @@ export const EnvVar = Schema.Struct({
   replaced: Schema.optional(Schema.String),
   warning: Schema.optional(Schema.String)
 })
+
 export type EnvVar = typeof EnvVar.Type
 
 export const DaemonInfo = Schema.Struct({
@@ -101,12 +112,15 @@ export const DaemonInfo = Schema.Struct({
   protocol: Schema.optional(Schema.Int),
   pendingVersion: Schema.optional(Schema.String)
 })
+
 export type DaemonInfo = typeof DaemonInfo.Type
 
 export const UsageMap = Schema.Record(Schema.String, Schema.Struct({ cpu: Schema.Number, rssKb: Schema.Number }))
+
 export type UsageMap = typeof UsageMap.Type
 
 export const DaemonLine = Schema.Struct({ at: Schema.Number, level: Schema.String, message: Schema.String })
+
 export type DaemonLine = typeof DaemonLine.Type
 
 export const runOf = ServiceState.match({
@@ -136,12 +150,14 @@ export const formatCpu = (usage: Usage | undefined) => (usage ? `${usage.cpu.toF
 export const formatMem = (usage: Usage | undefined) => {
   if (!usage) return ""
   const mb = usage.rssKb / 1024
+
   return mb >= 1024 ? `${(mb / 1024).toFixed(1)}G` : `${mb.toFixed(0)}M`
 }
 
 const pidsOfViews = (views: ReadonlyArray<ServiceView>) =>
   views.flatMap((view) => {
     const run = runOf(view.state)
+
     return run ? [run.pid] : []
   })
 
@@ -213,6 +229,7 @@ export const isSettled = (worktree: WorktreeView | undefined) => {
   if (!worktree) return false
 
   const services = Object.values(worktree.services)
+
   if (services.length === 0) return false
 
   return services.every((view) => isSettledState(view.state))

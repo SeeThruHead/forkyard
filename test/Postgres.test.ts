@@ -63,11 +63,13 @@ describe.skipIf(!testPort)("postgres against a real server (FORKYARD_TEST_POSTGR
     () =>
       Effect.gen(function* () {
         const project = yield* uniqueProject("custom")
+
         const spec = Postgres.docker({
           scope: "shared",
           golden: snapshotOfMain,
           database: (worktree) => `custom_${worktree.project}_${worktree.branch}`
         })
+
         yield* spec.tenant(server, worktreeOf(project, "main"), tools)
         const feature = yield* spec.tenant(server, worktreeOf(project, "feature"), tools).pipe(Effect.exit)
 
@@ -90,6 +92,7 @@ describe.skipIf(!testPort)("postgres against a real server (FORKYARD_TEST_POSTGR
         )
         yield* Effect.sleep("300 millis")
         yield* spec.tenant(server, worktreeOf(project, "feature"), tools)
+
         const reopened = yield* SqlClient.SqlClient.use((sql) => sql`SELECT 1 AS ok`).pipe(
           Effect.provide(onDatabase(`${project}_main`)),
           Effect.exit

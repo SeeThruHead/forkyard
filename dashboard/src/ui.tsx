@@ -19,6 +19,7 @@ import { envAtom, envKey, restartAtom, runLogAtom, runsAtom, runsKey } from "./f
 
 const subscribeHash = (notify: () => void) => {
   window.addEventListener("hashchange", notify)
+
   return () => window.removeEventListener("hashchange", notify)
 }
 
@@ -70,6 +71,7 @@ export const ServiceChip = ({ name, view }: { readonly name: string; readonly vi
         <ChipBody name={name} />
       </a>
     )
+
   return (
     <span className={`chip s-${label}`} title={stateDetail(view.state) ?? label}>
       <ChipBody name={name} />
@@ -88,6 +90,7 @@ export const InfraChip = ({ name, view }: { readonly name: string; readonly view
         <ChipBody name={title} />
       </a>
     )
+
   return (
     <span className={`chip s-${label}`} title={infraTitle(view)}>
       <ChipBody name={title} />
@@ -113,7 +116,9 @@ export const InfraChips = ({ worktree }: { readonly worktree: WorktreeView }) =>
 
 export const branchOrder = (a: WorktreeView, b: WorktreeView) => {
   if (a.branch === "main") return -1
+
   if (b.branch === "main") return 1
+
   return a.branch.localeCompare(b.branch)
 }
 
@@ -163,6 +168,7 @@ export const Logs = ({
 
   return show(runs, (list) => {
     const chosen = list.find((run) => run.id === runId)?.id ?? list[0]?.id
+
     if (chosen === undefined) return <p className="empty">No runs yet.</p>
 
     return (
@@ -225,6 +231,7 @@ export const EnvTable = ({
 
 export const RestartButton = ({ id, service }: { readonly id: WorktreeId; readonly service: ServiceName }) => {
   const restart = useAtomSet(restartAtom)
+
   return (
     <button className="btn light" onClick={() => restart({ id, service })}>
       Restart {service}
@@ -236,6 +243,7 @@ export const Frames = ({ worktrees, service }: { readonly worktrees: ReadonlyArr
   const targets = worktrees.flatMap((worktree) => {
     const view = Object.entries(worktree.services).find(([name]) => name === service)?.[1]
     const url = view ? serviceUrl(view) : undefined
+
     return url ? [{ worktree, url }] : []
   })
 

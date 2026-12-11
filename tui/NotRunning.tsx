@@ -32,7 +32,9 @@ export const NotRunning = ({ root, branch, rows, onStart, onBack, onQuit }: Prop
 
   const onMouse = (event: Mouse) => {
     if (!isClick(event)) return
+
     if (event.y === rows) return clickedButton(buttons, event.x)?.action()
+
     if (event.y === startRow) return start()
   }
 
@@ -40,8 +42,11 @@ export const NotRunning = ({ root, branch, rows, onStart, onBack, onQuit }: Prop
 
   useInput((input, key) => {
     if (isMouseInput(input)) return
+
     if (input === "q" || (key.ctrl && input === "c")) return onQuit()
+
     if (key.return) return start()
+
     if (key.escape || key.leftArrow) return onBack()
   })
 

@@ -12,5 +12,7 @@ const worker = await Worker.create({
 })
 
 serve("billing-worker health", Number(process.env.HEALTH_PORT ?? 3102), { "GET /ready": async () => ok({ ready: true }) })
+
 console.log(`billing-worker ready on ${process.env.TEMPORAL_ADDRESS}`)
+
 await worker.run()

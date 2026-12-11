@@ -38,7 +38,9 @@ export const parseTable = (output: string): ReadonlyArray<ProcessRow> => Array.f
 const processRowOf = (line: string) => {
   const parts = line.trim().split(/\s+/).map(Number)
   const [pid = NaN, ppid = NaN, cpu = NaN, rssKb = NaN] = parts
+
   if (parts.length !== 4 || parts.some(Number.isNaN)) return Result.failVoid
+
   return Result.succeed<ProcessRow>({ pid, ppid, cpu, rssKb })
 }
 

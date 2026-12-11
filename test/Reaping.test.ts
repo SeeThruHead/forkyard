@@ -15,6 +15,7 @@ describe("tenant reaping", () => {
       used("shared-cccc.shop", "/wt/gone", 10),
       used("shared-dddd.shop", "/wt/gone", 1)
     ]
+
     expect(reapable(usages, new Set(), now, grace)).toEqual(["shared-aaaa.shop", "shared-bbbb.shop", "shared-cccc.shop"])
   })
 

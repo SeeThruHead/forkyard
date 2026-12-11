@@ -30,9 +30,11 @@ export const infra = (options: Options): InfraSpec => {
 
   const start = Effect.fn("Process.start")(function* (instance: string, tools: InfraTools, origin: Worktree, usesEnv: Env) {
     const listen = yield* port(name)
+
     const extra = yield* Effect.forEach(options.ports ?? [], (key) =>
       port(name).pipe(Effect.map((allocated) => [key, String(allocated)] as const))
     )
+
     const named: Env = Object.fromEntries(extra)
     const cwd = options.cwd ? `${origin.root}/${options.cwd}` : origin.root
     yield* Effect.annotateCurrentSpan({ "server.port": listen, "forkyard.infra.origin": origin.id })
@@ -43,6 +45,7 @@ export const infra = (options: Options): InfraSpec => {
       env: { ...usesEnv, ...options.env, ...named, FORKYARD_INFRA_INSTANCE: instance, [options.port]: String(listen) },
       cwd
     })
+
     yield* readyOrExit(name, started, fetchOk(`http://127.0.0.1:${listen}${health}`), "60 seconds")
 
     return { port: listen, env: named, routes: { [options.name]: listen } }
@@ -50,8 +53,10 @@ export const infra = (options: Options): InfraSpec => {
 
   const tenant = Effect.fn("Process.tenant")(function* (server: InfraServer, worktree: Worktree) {
     const listen = server.port
+
     if (!listen) return yield* new InfraError({ infra: name, message: "process has no port" })
     yield* Effect.annotateCurrentSpan({ "server.port": listen, "forkyard.worktree": worktree.id })
+
     return provides(
       { url: `http://127.0.0.1:${listen}`, routedUrl: server.urls[options.name] ?? "", port: listen, ports: server.env },
       worktree

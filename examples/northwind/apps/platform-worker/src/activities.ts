@@ -28,6 +28,7 @@ export const activities: PlatformActivities = {
   writeDigest: async () => {
     const { rows } = await db.query<{ n: number }>("SELECT count(*)::int AS n FROM orders")
     await db.query("INSERT INTO digests (orders, handled_by) VALUES ($1, $2)", [rows[0]!.n, me])
+
     return rows[0]!.n
   },
   renotify: async (orderId) => {

@@ -38,7 +38,9 @@ const lookOf = WorktreeEntry.$match({
 
 const Highlighted = ({ text, filter }: { readonly text: string; readonly filter: string }): ReactNode => {
   const at = filter === "" ? -1 : text.toLowerCase().indexOf(filter.toLowerCase())
+
   if (at === -1) return text
+
   return (
     <>
       {text.slice(0, at)}
@@ -59,6 +61,7 @@ const LogView = ({
 }) => {
   const box = useRef<HTMLPreElement>(null)
   const [following, setFollowing] = useState(true)
+
   const visible = useMemo(
     () => lines.filter((line) => filter === "" || line.text.toLowerCase().includes(filter.toLowerCase())),
     [lines, filter]
@@ -70,11 +73,13 @@ const LogView = ({
 
   const onScroll = () => {
     const element = box.current
+
     if (!element) return
     setFollowing(element.scrollHeight - element.scrollTop - element.clientHeight < 40)
   }
 
   if (visible.length === 0) return <p className="empty">{filter ? `No lines match "${filter}".` : "No output yet."}</p>
+
   return (
     <pre className="logview" ref={box} onScroll={onScroll}>
       {visible.map((line, index) => (
@@ -96,14 +101,18 @@ const resultLines = <A,>(result: AsyncResult.AsyncResult<ReadonlyArray<A>, unkno
 const AllOutput = ({ worktree, filter }: { readonly worktree: WorktreeView; readonly filter: string }) => {
   const runs = Object.entries(worktree.services).flatMap(([name, view]) => {
     const run = runOf(view.state)
+
     return run ? [[name, run.runId] as const] : []
   })
+
   const lines = resultLines(useAtomValue(allLogsAtom(runs)))
+
   return <LogView lines={lines.map((line) => ({ key: line.key, text: line.line }))} filter={filter} showKey />
 }
 
 const RunOutput = ({ runId, filter }: { readonly runId: RunId; readonly filter: string }) => {
   const lines = resultLines(useAtomValue(runLogAtom(runId)))
+
   return <LogView lines={lines.map((line) => ({ key: "", text: line.line }))} filter={filter} showKey={false} />
 }
 
@@ -127,7 +136,9 @@ const RunPicker = ({
   readonly onPick: (runId: RunId) => void
 }) => {
   const runs = resultLines(useAtomValue(runsAtom(runsKey(owner, service, version))))
+
   if (runs.length === 0) return null
+
   return (
     <select value={current ?? runs[0]!.id} onChange={(event) => onPick(runs.find((run) => String(run.id) === event.target.value)!.id)}>
       {runs.map((run) => (
@@ -141,6 +152,7 @@ const RunPicker = ({
 
 const EnvView = ({ id, service, version }: { readonly id: WorktreeId; readonly service: string; readonly version: string }) => {
   const vars = resultLines(useAtomValue(envAtom(envKey(id, ServiceName.make(service), version))))
+
   return (
     <div className="scroll">
       <table>
@@ -203,6 +215,7 @@ const ProcessTable = ({ worktree, usage }: { readonly worktree: WorktreeView; re
           const use = run ? usage[String(run.pid)] : undefined
           const url = serviceUrl(view)
           const shared = sharedLabel(view)
+
           return (
             <tr key={name} className="clickable" onClick={() => go(`wt/${worktree.id}/${name}`)}>
               <td className={shared ? "shared" : ""}>{name}</td>
@@ -232,6 +245,7 @@ const ProcessTable = ({ worktree, usage }: { readonly worktree: WorktreeView; re
 
 const DaemonOutput = ({ filter }: { readonly filter: string }) => {
   const lines = resultLines(useAtomValue(daemonLogAtom))
+
   return (
     <LogView lines={lines.map((line) => ({ key: "", text: `${line.level.padEnd(6)}${line.message}` }))} filter={filter} showKey={false} />
   )
@@ -239,7 +253,9 @@ const DaemonOutput = ({ filter }: { readonly filter: string }) => {
 
 const InfraRun = ({ name, instance, filter }: { readonly name: string; readonly instance: string; readonly filter: string }) => {
   const latest = resultLines(useAtomValue(runsAtom(runsKey(ownerOfInfra(instance), name, instance))))[0]
+
   if (!latest) return <p className="empty">No process output for {name}.</p>
+
   return <RunOutput runId={latest.id} filter={filter} />
 }
 
@@ -252,6 +268,7 @@ const InfraOutput = ({ name, view, filter }: { readonly name: string; readonly v
 
 const infraLink = (view: InfraView) => {
   const url = infraUrl(view)
+
   return url ? <a href={url}>{url.replace("http://", "")}</a> : null
 }
 
@@ -277,6 +294,7 @@ const EntryButton = ({
   readonly selected: string
 }) => {
   const look = lookOf(entry)
+
   return (
     <button className={`entry ${entryKey(entry) === selected ? "on" : ""}`} onClick={() => go(`wt/${worktree.id}/${entryKey(entry)}`)}>
       <span className={`icon ${look.tone}`}>{look.icon}</span>
@@ -288,6 +306,7 @@ const EntryButton = ({
 
 const Sidebar = ({ worktree, selected }: { readonly worktree: WorktreeView; readonly selected: string }) => {
   const entries = entriesOf(worktree)
+
   const group = (title: Group) => (
     <Fragment key={title}>
       <div className="entry-group">{title}</div>
@@ -298,6 +317,7 @@ const Sidebar = ({ worktree, selected }: { readonly worktree: WorktreeView; read
       )}
     </Fragment>
   )
+
   return <div className="panel sidebar">{groups.map(group)}</div>
 }
 
@@ -318,7 +338,9 @@ const ServicePane = ({
   const [picked, setPicked] = useState<RunId | undefined>(undefined)
   const version = `${run?.run ?? 0}-${stateLabel(view.state)}`
   const runId = picked ?? run?.runId
+
   if (showEnv) return <EnvView id={worktree.id} service={name} version={version} />
+
   return (
     <>
       <div style={{ padding: "6px 12px", borderBottom: "1px solid var(--border)" }}>

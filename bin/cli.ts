@@ -42,6 +42,7 @@ const client = Layer.unwrap(
     const socket = os.ipcPath(yield* home)
 
     if (!(yield* fs.exists(socket))) return yield* Effect.fail("forkyard is not running. Start it with: forkyard daemon")
+
     return Layer.provideMerge(Layer.effectDiscard(requireCompatibleDaemon), ForkyardClient.layer(socket))
   })
 )
@@ -52,7 +53,9 @@ const findRoot = Effect.fn("findRoot")(function* (dir: string): Effect.fn.Return
   const parent = path.dirname(dir)
 
   if (Option.isSome(yield* findStackFile(fs, path, dir))) return AbsolutePath.make(dir)
+
   if (parent === dir) return yield* Effect.fail(`no ${stackFileLocations.join(" or ")} in this directory or any parent`)
+
   return yield* findRoot(parent)
 })
 
@@ -73,9 +76,12 @@ const gitBranch = (root: string) =>
 const branchOf = Effect.fn("branchOf")(function* (root: string) {
   const path = yield* Path.Path
   const jj = yield* jjBookmark(root)
+
   if (jj) return jj
   const git = yield* gitBranch(root)
+
   if (git) return git
+
   return path.basename(root)
 })
 
@@ -83,6 +89,7 @@ const describe = (worktree: WorktreeView) => {
   const infra = Object.entries(worktree.infra).map(
     ([name, view]) => `  ${name.padEnd(14)} ${infraLabel(view).padEnd(10)} ${infraUrl(view) ?? ""}`
   )
+
   const services = Object.entries(worktree.services).map(
     ([name, view]) =>
       `  ${name.padEnd(14)} ${viewLabel(view).padEnd(10)} ${serviceUrl(view) ?? stateDetail(view.state) ?? ""}${view.sharedWith ? `  (shared with ${view.sharedWith})` : ""}`
@@ -109,6 +116,7 @@ const runningHere = Effect.fn("runningHere")(function* () {
   const match = Object.values(yield* snapshot).find((worktree) => worktree.root === root)
 
   if (!match) return yield* Effect.fail("this worktree is not running. Start it with: forkyard up")
+
   return match
 })
 
@@ -275,7 +283,9 @@ const infraCommand = Command.make("infra", { infra: infraArgument, action: actio
 
 const startTarget = Effect.fn("startTarget")(function* () {
   const root = yield* findRoot(yield* invokedFrom).pipe(Effect.option)
+
   if (Option.isNone(root)) return undefined
+
   return { root: root.value, branch: yield* branchOf(root.value) }
 })
 
@@ -300,9 +310,11 @@ const attach = Command.make("attach", {}, () =>
 const serviceInstall = Command.make("install", {}, () => home.pipe(Effect.flatMap(Service.install))).pipe(
   Command.withDescription("Run the daemon as a login service (launchd on macOS, systemd on Linux and WSL)")
 )
+
 const serviceUninstall = Command.make("uninstall", {}, () => Service.uninstall).pipe(Command.withDescription("Remove the daemon service"))
 const serviceRestart = Command.make("restart", {}, () => Service.restart).pipe(Command.withDescription("Restart the daemon service"))
 const serviceStatus = Command.make("status", {}, () => Service.status).pipe(Command.withDescription("Show the daemon service's state"))
+
 const service = Command.make("service").pipe(
   Command.withSubcommands([serviceInstall, serviceUninstall, serviceRestart, serviceStatus]),
   Command.withDescription("Manage the daemon as a background service")
@@ -334,8 +346,11 @@ const forkyard = Command.make("forkyard").pipe(
 
 const messageOf = (error: unknown): string => {
   if (Predicate.isString(error)) return error
+
   if (!Predicate.isError(error)) return String(error)
+
   if (error.message) return error.message
+
   return error.cause === undefined ? "" : messageOf(error.cause)
 }
 

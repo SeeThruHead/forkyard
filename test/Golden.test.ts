@@ -31,6 +31,7 @@ describe.skipIf(!testPort)("golden swap against a real server (FORKYARD_TEST_POS
       Effect.gen(function* () {
         const golden = `swap${(yield* Clock.currentTimeMillis).toString(36)}_golden`
         yield* SqlClient.SqlClient.use((sql) => sql`CREATE DATABASE ${sql(golden)}`).pipe(Effect.provide(onDatabase("postgres")))
+
         const refreshed = yield* Golden.use((service) => service.refresh({ commit: "abc", migrate: holdASession })).pipe(
           Effect.provide(Golden.layer({ golden, prefix: "swap_wt" }).pipe(Layer.provide(onDatabase("postgres")))),
           Effect.exit

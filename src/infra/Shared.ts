@@ -40,6 +40,7 @@ export const dockerContainer = Effect.fn("Shared.dockerContainer")(function* (
   options: { readonly infra: string; readonly name: string; readonly args: ReadonlyArray<string>; readonly env?: Env }
 ) {
   yield* Effect.annotateCurrentSpan({ "container.name": options.name, "forkyard.infra": options.infra })
+
   const stopGracefully = tools
     .exec({ name: "docker stop", run: cmd("docker", "stop", "--time", "20", options.name), env: {}, cwd: "/" })
     .pipe(
@@ -48,8 +49,10 @@ export const dockerContainer = Effect.fn("Shared.dockerContainer")(function* (
       Effect.andThen(removeContainer(tools, options.name)),
       Effect.withSpan("Shared.dockerStop", { attributes: { "container.name": options.name } })
     )
+
   yield* Effect.addFinalizer(() => stopGracefully)
   yield* stopGracefully
+
   return yield* tools.spawn({
     name: options.infra,
     run: cmd("docker", "run", "--rm", "--name", options.name, "--label", "forkyard.owner=forkyard", ...options.args),

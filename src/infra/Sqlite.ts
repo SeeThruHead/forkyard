@@ -16,6 +16,7 @@ export const file = (options: Options = {}): InfraSpec => {
     yield* tools.exec({ name: "mkdir", run: cmd("mkdir", "-p", dir), env: {}, cwd: "/" }).pipe(Effect.scoped)
     const path = `${dir}/${options.file ?? `${name}.sqlite`}`
     yield* Effect.annotateCurrentSpan({ "db.system.name": "sqlite", "db.namespace": path })
+
     return options.env?.({ path }) ?? { DATABASE_PATH: path }
   })
 

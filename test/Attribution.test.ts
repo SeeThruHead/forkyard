@@ -12,6 +12,7 @@ describe("no AI attribution", () => {
       "Generated with Claude Code",
       "\u{1F916} made by a bot"
     ].join("\n")
+
     expect(findAttribution("message", message).map((finding) => finding.line)).toEqual([3, 4, 5])
   })
 

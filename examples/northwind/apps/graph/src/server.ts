@@ -11,6 +11,7 @@ const resolvers: Record<string, () => Promise<unknown>> = {
 const execute = async (query: string) => {
   const fields = Object.keys(resolvers).filter((field) => new RegExp(`\\b${field}\\b`).test(query))
   const values = await Promise.all(fields.map((field) => resolvers[field]!()))
+
   return { data: Object.fromEntries(fields.map((field, index) => [field, values[index]])) }
 }
 

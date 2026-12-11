@@ -7,6 +7,7 @@ export const routeId = (host: string) => host.replaceAll("-", "--").replaceAll("
 
 export const traefikConfig = (routes: Readonly<Record<string, Route>>, upstreamHost: string) => {
   const entries = Object.values(routes)
+
   return {
     http: {
       routers: Object.fromEntries(
@@ -34,7 +35,9 @@ export const withHostsBlock = (content: string, hosts: ReadonlyArray<string>) =>
   const end = content.indexOf(hostsEnd)
   const outside = start === -1 || end === -1 ? content : content.slice(0, start) + content.slice(end + hostsEnd.length)
   const base = outside.replace(/\n+$/, "")
+
   if (hosts.length === 0) return `${base}\n`
+
   return `${base}\n${hostsBegin}\n${hosts.map((host) => `127.0.0.1 ${host}`).join("\n")}\n${hostsEnd}\n`
 }
 
@@ -61,6 +64,7 @@ export class Router extends Context.Service<
         const writeHosts = Effect.fn("Router.writeHosts")(function* (file: string, hosts: ReadonlyArray<string>) {
           const current = yield* fs.readFileString(file).pipe(Effect.orElseSucceed(() => ""))
           const next = withHostsBlock(current, [...hosts].sort())
+
           if (next !== current) yield* fs.writeFileString(file, next)
         })
 
@@ -70,6 +74,7 @@ export class Router extends Context.Service<
             yield* fs.makeDirectory(path.dirname(options.file), { recursive: true })
             yield* fs.writeFileString(temp, JSON.stringify(traefikConfig(routes, options.upstreamHost), null, 2))
             yield* fs.rename(temp, options.file)
+
             if (options.hostsFile) yield* writeHosts(options.hostsFile, Object.keys(routes))
             yield* Effect.annotateCurrentSpan({ "forkyard.routes": Object.keys(routes).length })
           },

@@ -31,12 +31,14 @@ export const scanRepository = Effect.fn("Attribution.scanRepository")(function* 
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
 
   const tracked = (yield* spawner.lines(ChildProcess.make("git", ["ls-files"]))).filter((file) => !exempt.has(file))
+
   const fileFindings = yield* Effect.forEach(tracked, (file) =>
     fs.readFileString(file).pipe(
       Effect.map((text) => findAttribution(file, text)),
       Effect.orElseSucceed((): ReadonlyArray<Finding> => [])
     )
   )
+
   const history = yield* spawner
     .string(ChildProcess.make("git", ["log", "--format=%H%n%an <%ae>%n%B%n---"]))
     .pipe(Effect.orElseSucceed(() => ""))
@@ -61,9 +63,11 @@ const report = (error: AttributionFound) =>
 
 const main = Effect.gen(function* () {
   const message = process.argv[2]
+
   if (message) return yield* checkMessage(message)
 
   const findings = yield* scanRepository()
+
   if (findings.length > 0) return yield* new AttributionFound({ findings })
 }).pipe(Effect.tapErrorTag("AttributionFound", report))
 

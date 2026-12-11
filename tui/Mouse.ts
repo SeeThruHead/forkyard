@@ -35,6 +35,7 @@ export const useMouseMode = () => {
     stdout.write(enableMouse)
     const restore = () => process.stdout.write(disableMouse)
     process.once("exit", restore)
+
     return () => {
       stdout.write(disableMouse)
       process.off("exit", restore)
@@ -47,6 +48,7 @@ export const useMouse = (onMouse: (event: Mouse) => void) => {
   useEffect(() => {
     const listener = (data: Buffer | string) => parseMouse(String(data)).forEach(onMouse)
     stdin.on("data", listener)
+
     return () => {
       stdin.off("data", listener)
     }

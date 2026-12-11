@@ -5,6 +5,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process"
 
 const lintFixtures = Effect.gen(function* () {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+
   return yield* spawner.string(ChildProcess.make("pnpm", ["run", "--silent", "lint:fixtures"]))
 })
 

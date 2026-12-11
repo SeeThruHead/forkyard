@@ -16,6 +16,7 @@ const calls = Node.$match({ Service: (service): ReadonlyArray<string> => service
 
 const unknownDependencies = (nodes: ReadonlyArray<Node>) => {
   const names = nodes.map(nodeName)
+
   return nodes.flatMap((node) => [
     ...Array.filterMap(dependencies(node), (dep) =>
       names.includes(dep) ? Result.failVoid : Result.succeed(`${nodeName(node)} needs ${dep}`)
@@ -41,10 +42,12 @@ const cyclePath = (graph: Graph.DirectedGraph<string, "needs">) =>
 
 export const plan = Effect.fn("Plan.plan")(function* (nodes: ReadonlyArray<Node>) {
   const missing = unknownDependencies(nodes)
+
   if (Array.isReadonlyArrayNonEmpty(missing)) return yield* new PlanError({ message: `Unknown dependencies: ${missing.join(", ")}` })
 
   const graph = dependencyGraph(nodes)
   const cycle = cyclePath(graph)
+
   if (Option.isSome(cycle)) return yield* new PlanError({ message: `Dependency cycle: ${cycle.value.join(" -> ")}` })
 
   return {

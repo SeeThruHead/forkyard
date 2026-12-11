@@ -14,7 +14,9 @@ export default make(
       golden: { snapshot: { worktree: "main" } },
       env: (db) => ({ DATABASE_URL: db.url, DB_HOST: db.host, DB_PORT: String(db.port), DB_DATABASE: db.database })
     })
+
     const postgres = yield* Infra(postgresSpec)
+
     const billingPostgres = yield* Infra(
       Postgres.docker({
         name: "billing-postgres",
@@ -23,13 +25,16 @@ export default make(
         env: (db) => ({ DB_HOST: db.host, DB_PORT: String(db.port), DB_NAME: db.database })
       })
     )
+
     const redis = yield* Infra(
       Redis.native({
         scope: "worktree",
         env: (tenant) => ({ REDIS_HOST: "127.0.0.1", REDIS_PORT: portOf(tenant.url), REDIS_URL: tenant.url })
       })
     )
+
     const nats = yield* Infra(Nats.docker({ scope: "worktree" }))
+
     const temporal = yield* Infra(
       Temporal.dev({
         scope: "worktree",
@@ -41,6 +46,7 @@ export default make(
         })
       })
     )
+
     const billingTemporal = yield* Infra(
       Temporal.dev({
         name: "billing-temporal",
@@ -60,6 +66,7 @@ export default make(
         provides: (mail) => ({ MAILPIT_URL: mail.url })
       })
     )
+
     const objectStoreSpec = Process.infra({
       name: "object-store",
       scope: "shared",
@@ -68,7 +75,9 @@ export default make(
       health: "/_health",
       provides: (store, worktree) => ({ OBJECT_STORE_URL: store.url, IMAGE_BUCKET: `images-${worktree.branch}` })
     })
+
     const objectStore = yield* Infra(objectStoreSpec)
+
     const catalog = yield* Infra(
       Process.infra({
         name: "catalog",
@@ -79,6 +88,7 @@ export default make(
         provides: (tool) => ({ CATALOG_URL: tool.url })
       })
     )
+
     const lean = (yield* profile) === "lean"
 
     const flags = yield* Infra(
@@ -91,6 +101,7 @@ export default make(
         provides: (tool) => ({ FLAGS_BASE_URL: tool.routedUrl, FLAGS_STREAM_URL: tool.routedUrl, FLAGS_EVENTS_URL: tool.routedUrl })
       })
     )
+
     if (!lean)
       yield* Infra(
         Process.infra({
@@ -101,10 +112,12 @@ export default make(
           port: "SCHEMA_VIEWER_PORT"
         })
       )
+
     if (!lean)
       yield* Infra(
         Process.infra({ name: "log-viewer", scope: "shared", run: "pnpm --filter @northwind/log-viewer run dev", port: "LOG_VIEWER_PORT" })
       )
+
     if (!lean)
       yield* Infra(
         Process.infra({
@@ -127,23 +140,28 @@ export default make(
       uses: [postgres],
       watch: watch("packages/db/migrations/**")
     })
+
     const natsSetup = yield* Service.task("nats-setup", { run: "pnpm --filter @northwind/messaging run setup-streams", uses: [nats] })
+
     const codegen = yield* Service.task("codegen", {
       run: node("packages/codegen/codegen.ts", { args: ["apps/portal/src/generated/schema.ts"] }),
       uses: [postgres],
       after: [migrate],
       watch: watch("packages/db/migrations/**")
     })
+
     const codegenBackoffice = yield* Service.task("codegen-backoffice", {
       run: node("packages/codegen/codegen.ts", { args: ["apps/backoffice/src/generated/schema.ts"] }),
       uses: [postgres],
       after: [migrate],
       watch: watch("packages/db/migrations/**")
     })
+
     const billingCodegen = yield* Service.task("billing-codegen", {
       run: "pnpm --filter @northwind/billing-api run db:generate-client",
       watch: watch("apps/billing-api/db/migrations/**")
     })
+
     yield* Service.task("billing-webhooks", {
       run: "pnpm --filter @northwind/billing-api run provider:subscribe-webhooks",
       envFrom: schema("env/.env.billing.schema"),
@@ -165,6 +183,7 @@ export default make(
         ALLOWED_ORIGINS: browserApps
       }
     })
+
     yield* Service.worker("jobs", {
       run: "pnpm --filter @northwind/jobs run dev",
       uses: [postgres, redis],
@@ -174,6 +193,7 @@ export default make(
       ready: logLine(/jobs ready/),
       watch: watch("apps/jobs/src/**")
     })
+
     const graph = yield* Service.http("graph", {
       run: "pnpm --filter @northwind/graph run dev",
       uses: [postgres, redis, flags],
@@ -182,6 +202,7 @@ export default make(
       env: { ALLOWED_ORIGINS: browserApps },
       watch: watch("apps/graph/src/**")
     })
+
     const billingApi = yield* Service.http("billing-api", {
       run: "pnpm --filter @northwind/billing-api run dev",
       uses: [billingPostgres, billingTemporal, nats, flags],
@@ -190,6 +211,7 @@ export default make(
       env: { CORE_API_URL: coreApiUrl, ALLOWED_ORIGINS: browserApps },
       watch: watch("apps/billing-api/src/**")
     })
+
     yield* Service.worker("billing-worker", {
       run: "pnpm --filter @northwind/billing-api run worker",
       uses: [billingPostgres, billingTemporal, nats, flags],
@@ -238,12 +260,14 @@ export default make(
       uses: [mailpit],
       watch: watch("apps/mail-shim/src/**")
     })
+
     if (!lean)
       yield* Service.http("fake-kyc", {
         run: "pnpm --filter @northwind/fake-kyc run dev",
         env: { API_URL: coreApiUrl },
         watch: watch("apps/fake-kyc/src/**")
       })
+
     const auth = yield* Service.http("auth", {
       run: "pnpm --filter @northwind/auth run dev",
       uses: [redis],
@@ -257,6 +281,7 @@ export default make(
       },
       watch: watch("apps/auth/src/**")
     })
+
     yield* Service.http("auth-ui", {
       run: "pnpm --filter @northwind/auth-ui run dev",
       health: "/",

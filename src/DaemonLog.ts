@@ -34,6 +34,7 @@ export class DaemonLog extends Context.Service<
       const logger = Logger.make((options) => {
         PubSub.publishUnsafe(published, lineOf(options))
       })
+
       const lines = Stream.unwrap(
         Ref.get(recent).pipe(Effect.map((history) => Stream.fromIterable(history).pipe(Stream.concat(Stream.fromPubSub(published)))))
       )

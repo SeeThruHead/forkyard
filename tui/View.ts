@@ -6,4 +6,5 @@ export type View = Data.TaggedEnum<{
   Worktree: { readonly id: WorktreeId }
   Checkout: { readonly root: AbsolutePath; readonly branch: string }
 }>
+
 export const View = Data.taggedEnum<View>()

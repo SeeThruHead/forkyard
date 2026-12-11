@@ -22,7 +22,9 @@ export type InfraLease = {
 
 const instanceOf = (spec: InfraSpec, worktree: Worktree) => {
   if (spec.scope === "worktree") return worktree.id
+
   if (spec.sharedBy === "project") return worktree.project
+
   return spec.variant ? `shared-${spec.variant}` : "shared"
 }
 
@@ -82,6 +84,7 @@ export class InfraManager extends Context.Service<
           function* (key: InfraKey) {
             const { name, instance } = key
             const request = (yield* Ref.get(requests))[keyOf(key)]
+
             if (!request) return yield* new InfraError({ infra: name, message: "no worktree asked for this infra" })
             const { spec, origin } = request
             yield* Effect.annotateCurrentSpan({
@@ -107,15 +110,18 @@ export class InfraManager extends Context.Service<
         )
 
         const servers = yield* RcMap.make({ lookup: startInstance, idleTimeToLive: "1 second" })
+
         const stopAllAtOnce = RcMap.keys(servers).pipe(
           Effect.flatMap((keys) =>
             Effect.forEach(keys, (key) => RcMap.invalidate(servers, key), { concurrency: "unbounded", discard: true })
           )
         )
+
         yield* Effect.addFinalizer(() => stopAllAtOnce)
 
         const forgetTenant = (spec: InfraSpec, server: InfraServer, instance: string, tenant: Worktree) => {
           if (!spec.reap) return Effect.succeed(false)
+
           return spec.reap
             .forget(server, tenant, toolsFor(proc, instance))
             .pipe(Effect.tap((dropped) => (dropped ? tenants.forget(spec.name, instance, tenant.id) : Effect.void)))
@@ -124,15 +130,18 @@ export class InfraManager extends Context.Service<
         const reap = Effect.fn("InfraManager.reap")(function* (spec: InfraSpec, server: InfraServer, instance: string) {
           if (!spec.reap) return []
           const graceMillis = Duration.toMillis(spec.reap.after)
+
           const dropped = yield* server.exclusive(
             tenants
               .unused(spec.name, instance, graceMillis)
               .pipe(Effect.flatMap((unused) => Effect.filter(unused, (tenant) => forgetTenant(spec, server, instance, tenant))))
           )
+
           if (dropped.length > 0)
             yield* Effect.logInfo(
               `infra ${spec.name}: dropped tenants unused for ${Duration.format(Duration.millis(graceMillis))}: ${dropped.map((tenant) => tenant.id).join(", ")}`
             )
+
           return dropped
         })
 
@@ -166,10 +175,13 @@ export class InfraManager extends Context.Service<
             "forkyard.worktree": worktree.id
           })
           const run = spec.actions?.[action]
+
           if (!run) {
             const known = Object.keys(spec.actions ?? {}).join(", ") || "none"
+
             return yield* new InfraError({ infra: spec.name, message: `no action "${action}" (available: ${known})` })
           }
+
           return yield* run(server, worktree, toolsFor(proc, server.instance)).pipe(Effect.scoped)
         })
 

@@ -31,6 +31,7 @@ export class Pins extends Context.Service<
       const state = yield* SubscriptionRef.make(yield* load)
       const writing = yield* Semaphore.make(1)
       const reload = load.pipe(Effect.flatMap((rows) => SubscriptionRef.set(state, rows)))
+
       const thenPublish = <E>(change: Effect.Effect<unknown, E>) =>
         change.pipe(Effect.orDie, Effect.andThen(reload), Semaphore.withPermit(writing))
 

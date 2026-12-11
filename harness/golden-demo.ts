@@ -14,6 +14,7 @@ const timed = Effect.fn("timed")(function* <A, E, R>(label: string, effect: Effe
   const result = yield* effect
 
   yield* Console.log(`    ${label}: ${(yield* Clock.currentTimeMillis) - start} ms`)
+
   return result
 })
 
@@ -57,6 +58,7 @@ const program = Effect.gen(function* () {
   yield* Console.log("== two worktrees provision at once (read lock, run concurrently)")
   yield* timed("wt-a + wt-b cloned", Effect.all([golden.provision("wt-a"), golden.provision("wt-b")], { concurrency: "unbounded" }))
   yield* onDatabase("shop_wt_wt_a", SqlClient.SqlClient.pipe(Effect.flatMap((db) => db`DELETE FROM customers WHERE id > 10`)))
+
   const count = (database: string) =>
     onDatabase(
       database,
@@ -65,11 +67,14 @@ const program = Effect.gen(function* () {
         Effect.map((rows) => rows[0]?.n)
       )
     )
+
   yield* Console.log(`    after deleting rows in wt-a: wt-a has ${yield* count("shop_wt_wt_a")}, wt-b has ${yield* count("shop_wt_wt_b")}`)
 
   yield* Console.log("== main gains a migration: refresh golden in the background")
+
   const migrate = (database: string) =>
     onDatabase(database, SqlClient.SqlClient.pipe(Effect.flatMap((db) => db`ALTER TABLE customers ADD COLUMN tier text`)))
+
   yield* Console.log(`    ${yield* timed("refresh to commit-2", golden.refresh({ commit: "commit-2", migrate }))}`)
   yield* Console.log(`    again: ${yield* golden.refresh({ commit: "commit-2", migrate })}`)
   yield* golden.provision("wt-c")
@@ -77,8 +82,10 @@ const program = Effect.gen(function* () {
   yield* Console.log(`    existing wt-a columns:     ${yield* columns("shop_wt_wt_a")}  (its own migrate watcher catches up)`)
 
   yield* Console.log("== a broken migration on main leaves golden untouched")
+
   const broken = (database: string) =>
     onDatabase(database, SqlClient.SqlClient.pipe(Effect.flatMap((db) => db`ALTER TABLE nope ADD COLUMN x int`)))
+
   const failure = yield* golden.refresh({ commit: "commit-3", migrate: broken }).pipe(Effect.flip)
   yield* Console.log(`    refresh failed (${failure._tag}), golden still at ${yield* golden.commit}`)
   const leftovers = yield* sql<{ readonly datname: string }>`SELECT datname FROM pg_database WHERE datname LIKE 'shop_golden%' ORDER BY 1`

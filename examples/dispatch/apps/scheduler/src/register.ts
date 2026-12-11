@@ -20,4 +20,5 @@ const created = await client.schedule
 console.log(
   created ? `created schedule reconcile-every-minute in ${namespace}` : `schedule reconcile-every-minute already exists in ${namespace}`
 )
+
 await connection.close()

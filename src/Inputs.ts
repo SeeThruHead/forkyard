@@ -29,10 +29,12 @@ export const changedFiles = Effect.fn("Inputs.changedFiles")(function* (
   base: string
 ) {
   const forkPoint = (yield* exec(git("merge-base", "HEAD", base))).trim()
+
   const [committedOrEdited, untracked] = yield* Effect.all(
     [exec(git("diff", "--name-only", forkPoint)), exec(git("ls-files", "--others", "--exclude-standard"))],
     { concurrency: 2 }
   )
+
   return new Set([...lines(committedOrEdited), ...lines(untracked)])
 })
 

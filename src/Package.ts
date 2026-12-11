@@ -7,14 +7,18 @@ export const protocolVersion = 1
 
 const ownsPackage = (dir: string) => {
   const file = join(dir, "package.json")
+
   if (!existsSync(file)) return false
+
   return JSON.parse(readFileSync(file, "utf8")).name === "forkyard"
 }
 
 const findRoot = (dir: string): string => {
   if (ownsPackage(dir)) return dir
   const parent = dirname(dir)
+
   if (parent === dir) throw new Error("forkyard cannot find its own package.json")
+
   return findRoot(parent)
 }
 

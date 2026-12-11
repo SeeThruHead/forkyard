@@ -13,5 +13,7 @@ const generated = `export const tables = ${JSON.stringify(tables)} as const\n\ne
 const current = await readFile(target, "utf8").catch(() => "")
 
 if (current === generated) console.log(`tables.ts already lists ${tables.length} tables`)
+
 if (current !== generated) await writeFile(target, generated)
+
 if (current !== generated) console.log(`wrote tables.ts with ${tables.length} tables: ${tables.join(", ")}`)

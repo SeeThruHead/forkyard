@@ -4,5 +4,5 @@
   "semi": false,
   "trailingComma": "none",
   "arrowParens": "always",
-  "ignorePatterns": ["run/**", "dashboard/dist/**", "pnpm-lock.yaml", "examples/*/pnpm-lock.yaml", "examples/*/bun.lock"]
+  "ignorePatterns": ["run/**", "lint/vendor/**", "dashboard/dist/**", "pnpm-lock.yaml", "examples/*/pnpm-lock.yaml", "examples/*/bun.lock"]
 }

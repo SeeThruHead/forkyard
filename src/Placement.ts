@@ -10,7 +10,9 @@ const namesWhere = (services: ReadonlyArray<ServiceNode>, keep: (service: Servic
 
 const growsInto = (local: ReadonlySet<string>) => (service: ServiceNode) => {
   if (isTask(service)) return false
+
   if (service.calls.some((callee) => local.has(callee))) return true
+
   return service.uses.some((infra) => local.has(infra))
 }
 
@@ -19,7 +21,9 @@ const consumedBy = (services: ReadonlyArray<ServiceNode>, local: ReadonlySet<str
 
 const settle = (services: ReadonlyArray<ServiceNode>, local: ReadonlySet<string>): ReadonlySet<string> => {
   const next = new Set([...local, ...namesWhere(services, growsInto(local)), ...consumedBy(services, local)])
+
   if (next.size === local.size) return local
+
   return settle(services, next)
 }
 
@@ -28,13 +32,17 @@ const neededBy = (services: ReadonlyArray<ServiceNode>, local: ReadonlySet<strin
 
 const runsHere = (services: ReadonlyArray<ServiceNode>, local: ReadonlySet<string>) => (task: ServiceNode) => {
   if (local.has(task.name)) return false
+
   if (!neededBy(services, local, task)) return false
+
   return task.prepares.every((infra) => local.has(infra))
 }
 
 const withTasks = (services: ReadonlyArray<ServiceNode>, local: ReadonlySet<string>): ReadonlySet<string> => {
   const tasks = services.filter(isTask).filter(runsHere(services, local))
+
   if (tasks.length === 0) return local
+
   return withTasks(services, new Set([...local, ...tasks.map((task) => task.name)]))
 }
 
@@ -45,6 +53,7 @@ export const localNames = (
 ): ReadonlySet<string> => {
   const taskNames = new Set<string>(namesWhere(services, isTask))
   const placeable = new Set([...seeds].filter((name) => !taskNames.has(name) && !common.has(name)))
+
   return withTasks(services, settle(services, placeable))
 }
 
@@ -53,6 +62,8 @@ const dependenciesOf = (services: ReadonlyArray<ServiceNode>, names: ReadonlySet
 
 export const demandedNames = (services: ReadonlyArray<ServiceNode>, roots: ReadonlySet<string>): ReadonlySet<string> => {
   const next = new Set([...roots, ...dependenciesOf(services, roots)])
+
   if (next.size === roots.size) return roots
+
   return demandedNames(services, next)
 }

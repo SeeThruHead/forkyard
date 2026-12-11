@@ -27,10 +27,12 @@ const useRows = () => {
   useEffect(() => {
     const onResize = () => setRows(stdout.rows ?? 40)
     stdout.on("resize", onResize)
+
     return () => {
       stdout.off("resize", onResize)
     }
   }, [stdout])
+
   return rows
 }
 
@@ -68,18 +70,22 @@ const App = ({ context, initial }: AppProps) => {
 
   useEffect(() => {
     const ignore = () => undefined
+
     const receive = (next: Snapshot) => {
       setConnected(true)
       setSnapshot(next)
     }
+
     const status = run(reconnecting(statusFeed(receive), { start: ignore, lost: () => setConnected(false) }))
     const usageLines = run(reconnecting(usageFeed(setUsage), { start: ignore, lost: ignore }))
+
     const daemonLines = run(
       reconnecting(
         daemonFeed((_key, lines) => setDaemon((current) => [...current, ...lines].slice(-keepDaemon))),
         { start: () => setDaemon([]), lost: ignore }
       )
     )
+
     return () => {
       run(Fiber.interrupt(status))
       run(Fiber.interrupt(usageLines))
@@ -91,30 +97,39 @@ const App = ({ context, initial }: AppProps) => {
 
   useEffect(() => {
     dispatch(LogAction.Reset())
+
     if (!worktreeId) return
+
     const fiber = run(
       reconnecting(
         worktreeLogFeed(worktreeId, (key, lines) => dispatch(LogAction.Lines({ key, lines }))),
         { start: () => dispatch(LogAction.Reset()), lost: () => undefined }
       )
     )
+
     return () => {
       run(Fiber.interrupt(fiber))
     }
   }, [worktreeId])
 
   const project = worktreeId ? snapshot[worktreeId]?.project : undefined
+
   const ids = Array.filterMap(Object.values(snapshot), (other) =>
     other.project === project ? Result.succeed(other.id) : Result.failVoid
   ).sort()
+
   const switchBy = (step: number) => {
     if (!worktreeId) return
     const next = ids[(ids.indexOf(worktreeId) + step + ids.length) % ids.length]
+
     if (next) setView(View.Worktree({ id: next }))
   }
+
   const stop = (id: WorktreeId) => run(ForkyardClient.use((forkyard) => forkyard.Down({ id })))
+
   const restart = (id: WorktreeId) => (service: string) =>
     run(ForkyardClient.use((forkyard) => forkyard.Restart({ id, service: ServiceName.make(service) })))
+
   const envOf =
     (id: WorktreeId) =>
     (service: string): Promise<ReadonlyArray<EnvVar>> =>

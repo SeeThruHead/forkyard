@@ -33,13 +33,16 @@ export const layer = (options: { readonly dashboardUrl: string }) =>
       const runLogSource = Effect.fn("Api.runLog")(function* (runId: RunId) {
         const following = yield* status.followLogs
         const history = yield* runs.lines(runId)
+
         if (yield* runs.ended(runId)) return Stream.fromIterable(history)
 
         const last = history.at(-1)?.seq ?? -1
+
         const live = following.pipe(
           Stream.filter((line) => line.runId === runId && line.seq > last),
           Stream.map((line) => ({ runId: line.runId, seq: line.seq, at: line.at, line: line.line }))
         )
+
         return Stream.fromIterable(history).pipe(Stream.concat(live))
       })
 
@@ -47,7 +50,9 @@ export const layer = (options: { readonly dashboardUrl: string }) =>
 
       const envReport = Effect.fn("Api.env")(function* (id: Parameters<typeof env.report>[0], service: Parameters<typeof env.report>[1]) {
         const report = yield* env.report(id, service)
+
         if (!report) return yield* new ForkyardError({ message: `${id}/${service} has no resolved env yet` })
+
         return report
       })
 
@@ -57,6 +62,7 @@ export const layer = (options: { readonly dashboardUrl: string }) =>
       const up = Effect.fn("Api.up")(function* (root: AbsolutePath, branch: string, profile: string, requested: AbsolutePath | undefined) {
         const stackFile = requested ?? (yield* stackFileOf(root))
         const id = yield* worktrees.up({ root, branch, profile, stackFile })
+
         return { id }
       })
 

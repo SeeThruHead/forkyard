@@ -26,6 +26,7 @@ const Routes = HttpApiBuilder.layer(GatewayApi).pipe(
 const Listener = Layer.unwrap(
   Effect.gen(function* () {
     const port = yield* Config.Port("PORT")
+
     return NodeHttpServer.layer(createServer, { port, host: "127.0.0.1" })
   })
 )

@@ -1,6 +1,6 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "jsPlugins": ["./lint/forkyard.js"],
+  "jsPlugins": ["./lint/forkyard.js", "./lint/readable.ts"],
   "categories": {
     "correctness": "error"
   },
@@ -14,7 +14,8 @@
     "examples/bun-dotenv/packages/**",
     "examples/architectures/**",
     "examples/checks/**",
-    "test/lint/**"
+    "test/lint/**",
+    "lint/vendor/**"
   ],
   "rules": {
     "no-nested-ternary": "error",
@@ -27,7 +28,8 @@
     "forkyard/no-filter-map": "error",
     "forkyard/no-accumulating-spread": "error",
     "forkyard/no-double-cast": "error",
-    "forkyard/no-in-guard": "error"
+    "forkyard/no-in-guard": "error",
+    "readable/require-readable-spacing": "error"
   },
   "overrides": [
     {

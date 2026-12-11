@@ -12,6 +12,7 @@ export default make(
       SHOP_URL: yield* url("shop"),
       BACKOFFICE_URL: yield* url("backoffice")
     }
+
     const envFrom = [Env.varlock()]
     const shared = "packages/ui/**"
 

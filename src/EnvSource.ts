@@ -55,6 +55,7 @@ const varlockCommand = Effect.fnUntraced(function* (context: EnvLoadContext, roo
 
   const local = `${root}/node_modules/.bin/varlock`
   const installed = yield* context.readFile(local)
+
   return Option.isSome(installed) ? { command: local, args: [] } : { command: "pnpm", args: ["exec", "varlock"] }
 })
 
@@ -65,6 +66,7 @@ export const varlock = (options: { readonly run?: Command; readonly path?: strin
     const run = yield* varlockCommand(context, root, options.run)
     const entry = options.schema ? ["--path", `${context.root}/${options.schema}`] : []
     const json = yield* context.exec({ command: run.command, args: [...run.args, "load", ...entry, "--format", "json-full"] }, root)
+
     const output = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(VarlockOutput))(json).pipe(
       Effect.mapError((error) => new EnvError({ source: "varlock", message: error.message }))
     )
@@ -91,11 +93,15 @@ export const compose = (options: { readonly service: string; readonly file?: str
   load: Effect.fn("EnvSource.compose")(function* (context: EnvLoadContext) {
     const file = options.file ?? "docker-compose.yml"
     const json = yield* context.exec({ command: "docker", args: ["compose", "-f", file, "config", "--format", "json"] }, context.root)
+
     const config = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(ComposeConfig))(json).pipe(
       Effect.mapError((error) => new EnvError({ source: "compose", message: error.message }))
     )
+
     const service = config.services[options.service]
+
     if (!service) return yield* new EnvError({ source: "compose", message: `no service ${options.service} in ${file}` })
+
     return entriesOf(service.environment ?? {})
   })
 })

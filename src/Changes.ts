@@ -35,9 +35,11 @@ export class Changes extends Context.Service<
 
         const touchedBy = Effect.fn("Changes.touched")(function* (targets: ReadonlyArray<InputsTarget>, base: string) {
           const files = yield* changedFiles(run, base).pipe(Effect.scoped)
+
           const hits = yield* Effect.forEach(targets, (target) =>
             inputsOf(target).pipe(Effect.map((inputs) => (inputs && touched(files, inputs) ? [target.name] : [])))
           )
+
           return new Set(hits.flat())
         })
 

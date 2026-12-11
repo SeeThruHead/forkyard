@@ -31,6 +31,7 @@ describe("defineStack", () => {
           jobs: { kind: "worker", run: "node jobs.mjs", watch: watch("jobs/**") }
         }
       })
+
       const nodes = yield* stack.build(worktree)
 
       expect(nodes.map(watchedGlobs)).toEqual([

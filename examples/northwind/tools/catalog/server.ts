@@ -1,6 +1,7 @@
 import { ok, serve } from "@northwind/kit"
 
 const object = `${process.env.OBJECT_STORE_URL}/catalog/skus.json`
+
 const seed = [
   { sku: "MUG-01", name: "Ceramic mug", price: 14 },
   { sku: "LAMP-03", name: "Desk lamp", price: 48 },
@@ -8,6 +9,7 @@ const seed = [
 ]
 
 const existing = await fetch(object)
+
 if (!existing.ok) await fetch(object, { method: "PUT", body: JSON.stringify(seed) })
 
 serve("catalog", Number(process.env.CATALOG_PORT ?? 4424), {

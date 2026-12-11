@@ -44,13 +44,17 @@ const firstRow = 3
 
 const branchOrder = (a: WorktreeView, b: WorktreeView) => {
   if (a.project !== b.project) return a.project.localeCompare(b.project)
+
   if (a.branch === "main") return -1
+
   if (b.branch === "main") return 1
+
   return a.branch.localeCompare(b.branch)
 }
 
 const counts = (worktree: WorktreeView) => {
   const phases = Object.values(worktree.services).map((view) => statePhase(view.state))
+
   return {
     total: phases.length,
     settled: phases.filter((phase) => phase === "up").length,
@@ -62,9 +66,12 @@ const counts = (worktree: WorktreeView) => {
 const mainUrl = (worktree: WorktreeView) => {
   const http = Object.entries(worktree.services).flatMap(([name, view]) => {
     const url = serviceUrl(view)
+
     return url ? [[name, url] as const] : []
   })
+
   const preferred = http.find(([name]) => ["portal", "web", "shop", "app", "console", "api"].includes(name)) ?? http[0]
+
   return preferred?.[1].replace("http://", "") ?? ""
 }
 
@@ -72,8 +79,11 @@ const pad = (text: string, width: number) => (text.length > width ? `${text.slic
 
 const healthOf = (worktree: WorktreeView) => {
   const { total, settled, failed, busy } = counts(worktree)
+
   if (failed > 0) return { color: theme.failed, label: `${settled}/${total} · ${failed} failed` }
+
   if (busy > 0) return { color: theme.starting, label: `${settled}/${total} · ${busy} starting` }
+
   return { color: theme.ready, label: `${settled}/${total} ready` }
 }
 
@@ -82,6 +92,7 @@ type Row = Data.TaggedEnum<{
   Branch: { readonly worktree: WorktreeView; readonly expanded: boolean }
   Process: { readonly worktree: WorktreeView; readonly name: string; readonly view: ServiceView }
 }>
+
 const Row = Data.taggedEnum<Row>()
 
 type BranchRow = Data.TaggedEnum.Value<Row, "Branch">
@@ -106,15 +117,19 @@ const rowsOf = (
   [...new Set(worktrees.map((worktree) => worktree.project))].flatMap((project) => {
     const members = worktrees.filter((worktree) => worktree.project === project)
     const open = !collapsed.includes(project)
+
     const branches = open
       ? members.flatMap((worktree): ReadonlyArray<Row> => {
           const isExpanded = expanded.includes(worktree.id)
+
           const processes = isExpanded
             ? Object.entries(worktree.services).map(([name, view]): Row => Row.Process({ worktree, name, view }))
             : []
+
           return [Row.Branch({ worktree, expanded: isExpanded }), ...processes]
         })
       : []
+
     return [Row.Repo({ project, worktrees: members, open }), ...branches]
   })
 
@@ -132,8 +147,11 @@ const repoTone = (worktrees: ReadonlyArray<WorktreeView>) => {
   const failed = all.reduce((sum, item) => sum + item.failed, 0)
   const settled = all.reduce((sum, item) => sum + item.settled, 0)
   const total = all.reduce((sum, item) => sum + item.total, 0)
+
   if (failed > 0) return { color: theme.failed, label: `${settled}/${total} · ${failed} failed` }
+
   if (settled < total) return { color: theme.starting, label: `${settled}/${total}` }
+
   return { color: theme.ready, label: `${settled}/${total}` }
 }
 
@@ -146,6 +164,7 @@ type LineProps<Tag extends Row["_tag"]> = {
 const RepoLine = ({ row, usage, background }: LineProps<"Repo">) => {
   const tone = repoTone(row.worktrees)
   const resources = usageOfPids(usage, distinctPids(row.worktrees))
+
   return (
     <Text wrap="truncate" {...background}>
       <Text color={theme.muted}>{row.open ? "▾ " : "▸ "}</Text>
@@ -164,6 +183,7 @@ const BranchLine = ({ row, usage, background }: LineProps<"Branch">) => {
   const infra = Object.values(row.worktree.infra)
   const infraReady = infra.filter(isInfraReady).length
   const resources = usageOfPids(usage, ownPidsOf(row.worktree))
+
   return (
     <Text wrap="truncate" {...background}>
       <Text color={theme.muted}>{row.expanded ? "  ▾ " : "  ▸ "}</Text>
@@ -188,6 +208,7 @@ const ProcessLine = ({ row, usage, background }: LineProps<"Process">) => {
   const note = [shared, url ?? stateDetail(row.view.state) ?? ""].filter(Boolean).join("  ")
   const tone = shared ? theme.shared : stateColor(row.view.state)
   const figures = shared ? theme.shared : theme.text
+
   return (
     <Text wrap="truncate" {...background}>
       <Text color={tone}>{"      ● "}</Text>
@@ -205,6 +226,7 @@ type RowProps = { readonly row: Row; readonly usage: UsageMap; readonly selected
 
 const RowLine = ({ row, usage, selected }: RowProps) => {
   const background = selected ? { backgroundColor: theme.selectedBg } : {}
+
   return Row.$match(row, {
     Repo: (repo) => <RepoLine row={repo} usage={usage} background={background} />,
     Branch: (branch) => <BranchLine row={branch} usage={usage} background={background} />,
@@ -218,9 +240,12 @@ const sharedInfra = (worktrees: ReadonlyArray<WorktreeView>) => {
       view.scope === "shared" ? Result.succeed({ name, view, worktree: worktree.id }) : Result.failVoid
     )
   )
+
   const keyOf = (item: (typeof all)[number]) => `${item.name}|${infraInstance(item.view)}`
+
   return [...new Set(all.map(keyOf))].map((key) => {
     const users = all.filter((item) => keyOf(item) === key)
+
     return { ...users[0]!, users: users.length }
   })
 }
@@ -240,6 +265,7 @@ export const Home = ({ snapshot, usage, daemon, rows, onOpen, onStop, onDashboar
   const shared = sharedInfra(worktrees)
 
   const move = (step: number) => setSelected(Math.max(0, Math.min(list.length - 1, index + step)))
+
   const activate = (row: Row | undefined) => {
     if (!row) return
     Row.$match(row, {
@@ -248,19 +274,27 @@ export const Home = ({ snapshot, usage, daemon, rows, onOpen, onStop, onDashboar
       Process: ({ worktree }) => onOpen(worktree.id)
     })
   }
+
   const toggleExpanded = (branch: BranchRow) => setExpanded((all) => toggled(all, branch.worktree.id))
+
   const expand = (row: Row | undefined, open: boolean) => {
     const branch = row && branchRowOf(row)
+
     if (!branch) return
+
     if (branch.expanded === open) return
     toggleExpanded(branch)
   }
+
   const toggleCurrent = () => {
     const branch = current && branchRowOf(current)
+
     if (branch) toggleExpanded(branch)
   }
+
   const stop = () => {
     const worktree = current && worktreeOfRow(current)
+
     if (worktree) onStop(worktree.id)
   }
 
@@ -273,14 +307,19 @@ export const Home = ({ snapshot, usage, daemon, rows, onOpen, onStop, onDashboar
 
   const onMouse = (event: Mouse) => {
     if (isWheel(event)) return move(isWheelDown(event) ? 1 : -1)
+
     if (!isClick(event)) return
+
     if (event.y === rows) return clickedButton(buttons, event.x)?.action()
+
     if (event.y < firstRow || event.y >= firstRow + listRows) return
     const at = offset + event.y - firstRow
     const row = list[at]
+
     if (!row) return
     setSelected(at)
     const branch = branchRowOf(row)
+
     if (branch && event.x <= 7) return toggleExpanded(branch)
     activate(row)
   }
@@ -289,14 +328,23 @@ export const Home = ({ snapshot, usage, daemon, rows, onOpen, onStop, onDashboar
 
   useInput((input, key) => {
     if (isMouseInput(input)) return
+
     if (input === "q" || (key.ctrl && input === "c")) return onQuit()
+
     if (key.upArrow || input === "k") return move(-1)
+
     if (key.downArrow || input === "j") return move(1)
+
     if (key.rightArrow || input === "l") return expand(current, true)
+
     if (key.leftArrow || input === "h") return expand(current, false)
+
     if (input === " ") return toggleCurrent()
+
     if (key.return) return activate(current)
+
     if (input === "s") return stop()
+
     if (input === "d") return onDashboard()
   })
 

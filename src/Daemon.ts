@@ -84,8 +84,11 @@ const otlpProxy = (target: TelemetryTarget) =>
 
 const fromForeignPage = (request: HttpServerRequest.HttpServerRequest, allowedOrigins: ReadonlyArray<string>) => {
   const origin = request.headers["origin"]
+
   if (!request.url.startsWith("/rpc")) return false
+
   if (!origin) return false
+
   return !allowedOrigins.includes(origin)
 }
 
@@ -193,6 +196,7 @@ export const layer = (options: DaemonOptions) => {
   const servers = Layer.unwrap(
     ProxyAddress.useSync((address) => {
       const dashboardUrl = address.url(dashboardHost)
+
       return Layer.mergeAll(
         Layer.effectDiscard(Effect.logInfo(`forkyard on ${options.socket}, dashboard at ${dashboardUrl}`)),
         cliServer(options),

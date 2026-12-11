@@ -8,6 +8,7 @@ export default make(
     const temporal = yield* Infra(Temporal.dev({ scope: "worktree", namespaces: ["dispatch", "billing", "notifications"] }))
 
     const envFrom = [Env.dotenv(".env")]
+
     const env = {
       API_URL: yield* url("api"),
       GATEWAY_URL: yield* url("gateway"),

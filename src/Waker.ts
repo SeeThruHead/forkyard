@@ -66,6 +66,7 @@ export class Waker extends Context.Service<
 
       const wakeIfAsleep = Effect.fn("Waker.wakeIfAsleep")(function* (host: string) {
         const wake = (yield* Ref.get(sleeping))[host]
+
         if (!wake) return
         yield* Effect.logInfo(`${host} was asked for while asleep; starting it`)
         yield* wake
@@ -73,10 +74,13 @@ export class Waker extends Context.Service<
 
       const holdAndForward = Effect.fn("Waker.holdAndForward")(function* (request: HttpServerRequest.HttpServerRequest) {
         const host = hostOf(request.headers["host"])
+
         if (!(yield* Ref.get(held))[host]) return HttpServerResponse.text(`forkyard serves nothing at ${host}`, { status: 404 })
         const method = request.method
+
         if (!HttpMethod.isHttpMethod(method)) return HttpServerResponse.text(`forkyard cannot forward ${method} requests`, { status: 405 })
         yield* wakeIfAsleep(host)
+
         return yield* forward(request, method, yield* awakePort(host))
       })
 

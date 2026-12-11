@@ -15,6 +15,7 @@ const scheduleDigest = async () => {
     connection: await Connection.connect({ address: ENV.TEMPORAL_CRONS_ADDRESS }),
     namespace: ENV.TEMPORAL_CRONS_NAMESPACE
   })
+
   await client.schedule
     .create({
       scheduleId: "daily-digest",
@@ -31,7 +32,9 @@ const workers = await Promise.all([
   workerFor(ENV.TEMPORAL_CRONS_ADDRESS, ENV.TEMPORAL_CRONS_NAMESPACE, "crons"),
   workerFor(ENV.TEMPORAL_BULK_ADDRESS, ENV.TEMPORAL_BULK_NAMESPACE, "bulk-actions")
 ])
+
 await scheduleDigest()
 
 console.log(`platform-worker ready: ${ENV.TEMPORAL_PLATFORM_ADDRESS} namespaces platform, crons, bulk-actions`)
+
 await Promise.all(workers.map((worker) => worker.run()))

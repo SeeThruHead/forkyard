@@ -101,9 +101,11 @@ export type InfraSpec = {
 }
 
 export type Exposure = Data.TaggedEnum<{ Routed: { readonly health: string }; Internal: {} }>
+
 export const Exposure = Data.taggedEnum<Exposure>()
 
 export type Readiness = Data.TaggedEnum<{ Started: {}; Healthy: {}; LogLine: { readonly pattern: RegExp } }>
+
 export const Readiness = Data.taggedEnum<Readiness>()
 
 export type OnExit = "restart" | "restart-on-failure" | "stop"
@@ -114,6 +116,7 @@ export type Lifecycle = Data.TaggedEnum<{
   LongRunning: { readonly ready: Readiness; readonly onExit: OnExit; readonly watch: Watch | undefined }
   RunOnce: { readonly watch: Watch | undefined }
 }>
+
 export const Lifecycle = Data.taggedEnum<Lifecycle>()
 
 type ServiceFields = {
@@ -134,6 +137,7 @@ type ServiceFields = {
 }
 
 export type Node = Data.TaggedEnum<{ Service: ServiceFields; Infra: { readonly spec: InfraSpec } }>
+
 export const Node = Data.taggedEnum<Node>()
 
 export type ServiceNode = Data.TaggedEnum.Value<Node, "Service">
@@ -192,6 +196,7 @@ export const shell = (script: string): Run => ({ shell: script })
 export const toRun = (run: string | Run): Run => (Predicate.isString(run) ? shell(run) : run)
 
 export type Launch = Data.TaggedEnum<{ Command: Command; Shell: ShellScript }>
+
 export const Launch = Data.taggedEnum<Launch>()
 
 const isShellScript = Schema.is(Schema.Struct({ shell: Schema.String }))
@@ -210,7 +215,9 @@ const serviceName = (name: string) =>
 
 const toReadiness = (ready: "started" | "healthy" | Readiness): Readiness => {
   if (ready === "started") return Readiness.Started()
+
   if (ready === "healthy") return Readiness.Healthy()
+
   return ready
 }
 
@@ -223,7 +230,9 @@ const runOnceShape = (
   props: ProcessProps
 ): Effect.Effect<{ readonly exposure: Exposure; readonly lifecycle: Lifecycle }, ConfigError> => {
   if (props.route) return Effect.fail(invalid(name, "a process that runs once cannot have a route"))
+
   if (props.onExit) return Effect.fail(invalid(name, "a process that runs once has no onExit policy, it is not restarted"))
+
   return Effect.succeed({ exposure: Exposure.Internal(), lifecycle: Lifecycle.RunOnce({ watch: props.watch }) })
 }
 
@@ -233,7 +242,9 @@ const longRunningShape = (
   requested: "started" | "healthy" | Readiness | undefined
 ): Effect.Effect<{ readonly exposure: Exposure; readonly lifecycle: Lifecycle }, ConfigError> => {
   const ready = toReadiness(requested ?? (props.route ? "healthy" : "started"))
+
   if (!props.route && needsRoute(ready)) return Effect.fail(invalid(name, "a health check needs a route"))
+
   return Effect.succeed({
     exposure: props.route ? Exposure.Routed({ health: props.health ?? "/health" }) : Exposure.Internal(),
     lifecycle: Lifecycle.LongRunning({ ready, onExit: props.onExit ?? "restart", watch: props.watch })

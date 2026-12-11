@@ -149,12 +149,15 @@ export class Proc extends Context.Service<
         const launch = Effect.fnUntraced(function* (spawn: SpawnOptions) {
           const tag = `${registry.daemonId}-${yield* Ref.updateAndGet(launches, (n) => n + 1)}`
           const handle = yield* start(spawn, labelledContainer(spawn.run, { daemon: registry.daemonId, run: tag }))
+
           if (isDockerRun(spawn.run)) yield* Effect.addFinalizer(() => removeRunContainer(tag))
+
           return handle
         })
 
         const start = (spawn: SpawnOptions, run: Run) => {
           const command = os.commandFor(run)
+
           return spawner
             .spawn(
               ChildProcess.make(command.command, [...command.args], {
@@ -313,9 +316,11 @@ export class Proc extends Context.Service<
           const [stdout, stderr, code] = yield* Effect.all([collect(handle.stdout), collect(handle.stderr), exitCodeOf(handle)], {
             concurrency: "unbounded"
           })
+
           yield* Effect.annotateCurrentSpan({ "process.exit_code": code })
 
           if (code !== 0) return yield* failedExec(spawn, code, stderr || stdout)
+
           return stdout
         })
 

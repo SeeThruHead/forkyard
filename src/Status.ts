@@ -30,7 +30,9 @@ export class Status extends Context.Service<
       const updateWorktree = (id: WorktreeId, update: (worktree: WorktreeView) => WorktreeView) =>
         SubscriptionRef.update(state, (all) => {
           const worktree = all[id]
+
           if (!worktree) return all
+
           return { ...all, [id]: update(worktree) }
         })
 
@@ -40,7 +42,9 @@ export class Status extends Context.Service<
       const serviceState = (id: WorktreeId, name: ServiceName, next: ServiceState) =>
         updateWorktree(id, (worktree) => {
           const current = worktree.services[name]
+
           if (!current) return worktree
+
           return { ...worktree, services: { ...worktree.services, [name]: withState(current, next) } }
         })
 

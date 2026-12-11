@@ -33,6 +33,7 @@ describe("env", () => {
       ANALYTICS_URL: { value: "http://localhost:8787", sensitive: false, source: ".env" },
       GRAPHQL_URL: { value: "http://api.main.app.localhost/graphql", sensitive: false, source: "varlock" }
     }
+
     const pristine = { ...sourced, GRAPHQL_URL: { value: "http://localhost:4000/graphql", sensitive: false, source: "varlock" } }
     const owned = { DATABASE_URL: { value: "postgres://127.0.0.1:6000/app_main", source: "infra:postgres" } }
     const vars = Object.fromEntries(mergeEnv(sourced, pristine, owned).map((entry) => [entry.key, entry]))
@@ -48,10 +49,12 @@ describe("env", () => {
 
   it("forkyard's telemetry settings are defaults: a service's own exporter keeps winning", () => {
     const sourced = { OTEL_EXPORTER_OTLP_ENDPOINT: { value: "http://127.0.0.1:14319", sensitive: false, source: "varlock" } }
+
     const owned = {
       OTEL_EXPORTER_OTLP_ENDPOINT: { value: "http://127.0.0.1:4318", source: "forkyard:otel" },
       OTEL_SERVICE_NAME: { value: "api", source: "forkyard:otel" }
     }
+
     const vars = Object.fromEntries(mergeEnv(sourced, {}, owned).map((entry) => [entry.key, entry]))
     expect(vars.OTEL_EXPORTER_OTLP_ENDPOINT).toMatchObject({ value: "http://127.0.0.1:14319", source: "varlock" })
     expect(vars.OTEL_SERVICE_NAME).toMatchObject({ value: "api", source: "forkyard:otel" })
@@ -66,11 +69,13 @@ describe("env", () => {
           API_KEY: { value: "k", isSensitive: true }
         }
       })
+
       const withVarlock: EnvLoadContext = {
         ...context,
         readFile: (path) => Effect.succeed(path.endsWith("/varlock") ? Option.some("") : Option.none()),
         exec: () => Effect.succeed(output)
       }
+
       const env = yield* varlock({ schema: "env/.env.api.schema" }).load(withVarlock).pipe(Effect.scoped)
       expect(env.DB_PORT?.value).toBe("6111")
       expect(env.API_KEY?.sensitive).toBe(true)

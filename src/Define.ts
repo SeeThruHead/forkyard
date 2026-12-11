@@ -24,12 +24,15 @@ const declareInfra = <InfraNames extends string>(infra: Record.ReadonlyRecord<In
 
 const urlsOf = Effect.fnUntraced(function* <Names extends string>(services: Record.ReadonlyRecord<Names, unknown>) {
   const worktree = yield* CurrentWorktree
+
   return Record.map(services, (_, name) => urlOf(worktree, name))
 })
 
 const readinessOf = <Names extends string, InfraNames extends string>(def: ServiceDef<Names, InfraNames>) => {
   if (def.kind === "http") return { route: true, ready: "healthy" as const }
+
   if (def.kind === "worker") return { ready: "started" as const }
+
   return { ready: "exited" as const }
 }
 
@@ -50,6 +53,7 @@ export const defineStack = <const InfraNames extends string, const Names extends
       yield* Effect.forEach(Record.toEntries(definition.services), ([name, def]) =>
         Effect.gen(function* () {
           const after = yield* Effect.forEach(def.after ?? [], (service) => serviceRef(service))
+
           return yield* Service.process(name, {
             ...shapeOf(def),
             run: def.run,

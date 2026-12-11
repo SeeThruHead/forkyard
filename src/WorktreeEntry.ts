@@ -8,6 +8,7 @@ export type WorktreeEntry = Data.TaggedEnum<{
   Infra: { readonly name: string; readonly view: InfraView }
   Service: { readonly name: string; readonly view: ServiceView }
 }>
+
 export const WorktreeEntry = Data.taggedEnum<WorktreeEntry>()
 
 export type ServiceEntry = Data.TaggedEnum.Value<WorktreeEntry, "Service">

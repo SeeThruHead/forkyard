@@ -12,6 +12,7 @@ serve("image-api", Number(process.env.PORT ?? 4401), {
   "GET /health": async () => ok({ ok: true }),
   "GET /images/:name": async (_request, params) => {
     const response = await fetch(`${store}/${params.name}`)
+
     return { status: response.status, headers: { "content-type": "image/svg+xml" }, body: await response.text() }
   }
 })

@@ -15,12 +15,15 @@ serve("auth", Number(required("PORT")), {
     const { email } = await readJson(request)
     const code = randomUUID()
     codes.set(code, String(email))
+
     return ok({ redirect: `${postLogin}?code=${code}` })
   },
   "POST /token": async (request) => {
     const { code } = await readJson(request)
     const email = codes.get(String(code))
+
     if (!email) return ok({ error: "unknown code" }, 400)
+
     return ok({ email, issuer })
   }
 })

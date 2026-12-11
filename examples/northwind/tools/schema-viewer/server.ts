@@ -7,6 +7,7 @@ serve("schema-viewer", Number(process.env.SCHEMA_VIEWER_PORT ?? 4421), {
   "GET /": async () => {
     const { rows } = await db.query("SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY 1")
     const database = (await db.query("SELECT current_database() AS name")).rows[0].name
+
     return {
       status: 200,
       headers: { "content-type": "text/html" },
