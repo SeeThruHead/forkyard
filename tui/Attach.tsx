@@ -1,5 +1,5 @@
 import { Box, render, Text, useApp, useStdout } from "ink"
-import { type Context, type Data, Effect, Fiber, Schema } from "effect"
+import { Array, type Context, type Data, Effect, Fiber, Result, Schema } from "effect"
 import { type ReactElement, useEffect, useReducer, useState } from "react"
 import { spawn } from "node:child_process"
 import { ForkyardClient } from "../src/Client.ts"
@@ -104,10 +104,9 @@ const App = ({ context, initial }: AppProps) => {
   }, [worktreeId])
 
   const project = worktreeId ? snapshot[worktreeId]?.project : undefined
-  const ids = Object.values(snapshot)
-    .filter((other) => other.project === project)
-    .map((other) => other.id)
-    .sort()
+  const ids = Array.filterMap(Object.values(snapshot), (other) =>
+    other.project === project ? Result.succeed(other.id) : Result.failVoid
+  ).sort()
   const switchBy = (step: number) => {
     if (!worktreeId) return
     const next = ids[(ids.indexOf(worktreeId) + step + ids.length) % ids.length]

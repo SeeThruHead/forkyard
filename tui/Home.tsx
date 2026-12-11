@@ -1,5 +1,5 @@
 import { Box, Text, useInput } from "ink"
-import { Data } from "effect"
+import { Array, Data, Result } from "effect"
 import { useState } from "react"
 import type { WorktreeId } from "../src/Ids.ts"
 import {
@@ -213,9 +213,9 @@ const RowLine = ({ row, usage, selected }: RowProps) => {
 
 const sharedInfra = (worktrees: ReadonlyArray<WorktreeView>) => {
   const all = worktrees.flatMap((worktree) =>
-    Object.entries(worktree.infra)
-      .filter(([, view]) => view.scope === "shared")
-      .map(([name, view]) => ({ name, view, worktree: worktree.id }))
+    Array.filterMap(Object.entries(worktree.infra), ([name, view]) =>
+      view.scope === "shared" ? Result.succeed({ name, view, worktree: worktree.id }) : Result.failVoid
+    )
   )
   const keyOf = (item: (typeof all)[number]) => `${item.name}|${"instance" in item.view ? item.view.instance : ""}`
   return [...new Set(all.map(keyOf))].map((key) => {

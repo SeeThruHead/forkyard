@@ -1,4 +1,4 @@
-import { Clock, Context, Effect, Layer, Ref, Schema, type Scope } from "effect"
+import { Array, Clock, Context, Effect, Layer, Ref, Result, Schema, type Scope } from "effect"
 import { SqlClient } from "effect/sql"
 import { AbsolutePath, BranchSlug, type InfraName, Port, ProjectName, WorktreeId } from "./Ids.ts"
 import { reapable } from "./infra/Reaping.ts"
@@ -77,9 +77,11 @@ export class Tenants extends Context.Service<
           Effect.map(
             (all) =>
               new Set(
-                Object.keys(all)
-                  .filter((key) => key.startsWith(liveKey(infra, instance, "")))
-                  .map((key) => key.slice(liveKey(infra, instance, "").length))
+                Array.filterMap(Object.keys(all), (key) =>
+                  key.startsWith(liveKey(infra, instance, ""))
+                    ? Result.succeed(key.slice(liveKey(infra, instance, "").length))
+                    : Result.failVoid
+                )
               )
           )
         )

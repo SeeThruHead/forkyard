@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, Schema, Semaphore, Stream, SubscriptionRef } from "effect"
+import { Array, Context, Effect, Layer, Result, Schema, Semaphore, Stream, SubscriptionRef } from "effect"
 import { SqlClient } from "effect/sql"
 import type { WorktreeId } from "./Ids.ts"
 
@@ -11,7 +11,7 @@ type PinRow = typeof PinRow.Type
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(PinRow))
 
 const namesIn = (rows: ReadonlyArray<PinRow>, id: WorktreeId, kind: PinKind): ReadonlySet<string> =>
-  new Set(rows.filter((row) => row.worktree === id && row.kind === kind).map((row) => row.service))
+  new Set(Array.filterMap(rows, (row) => (row.worktree === id && row.kind === kind ? Result.succeed(row.service) : Result.failVoid)))
 
 const sameNames = (a: ReadonlySet<string>, b: ReadonlySet<string>) => a.size === b.size && [...a].every((name) => b.has(name))
 

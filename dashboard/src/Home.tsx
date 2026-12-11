@@ -1,5 +1,5 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
-import { Option, Schema } from "effect"
+import { Array, Option, Result, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { useState } from "react"
 import { ServiceName } from "../../src/Ids.ts"
@@ -37,9 +37,9 @@ const toggled = (list: ReadonlyArray<string>, item: string) =>
 
 const sharedInfra = (worktrees: ReadonlyArray<WorktreeView>) => {
   const all = worktrees.flatMap((worktree) =>
-    Object.entries(worktree.infra)
-      .filter(([, view]) => view.scope === "shared")
-      .map(([name, view]) => ({ name, view, key: `${name}|${"instance" in view ? view.instance : ""}` }))
+    Array.filterMap(Object.entries(worktree.infra), ([name, view]) =>
+      view.scope === "shared" ? Result.succeed({ name, view, key: `${name}|${"instance" in view ? view.instance : ""}` }) : Result.failVoid
+    )
   )
   return [...new Set(all.map((item) => item.key))].map((key) => {
     const users = all.filter((item) => item.key === key)

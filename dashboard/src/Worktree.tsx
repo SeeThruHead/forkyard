@@ -1,4 +1,5 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
+import { Array, Result } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react"
 import { ownerOfInfra, ownerOfWorktree, type RunId, ServiceName, type WorktreeId } from "../../src/Ids.ts"
@@ -266,27 +267,35 @@ const groupOf = WorktreeEntry.$match({
 
 const groups: ReadonlyArray<Group> = ["Views", "Infra", "Services", "Daemon"]
 
+const EntryButton = ({
+  worktree,
+  entry,
+  selected
+}: {
+  readonly worktree: WorktreeView
+  readonly entry: WorktreeEntry
+  readonly selected: string
+}) => {
+  const look = lookOf(entry)
+  return (
+    <button className={`entry ${entryKey(entry) === selected ? "on" : ""}`} onClick={() => go(`wt/${worktree.id}/${entryKey(entry)}`)}>
+      <span className={`icon ${look.tone}`}>{look.icon}</span>
+      <span className="label">{look.label}</span>
+      <span className={`state ${serviceEntryOf(entry) ? look.tone : "faint"}`}>{look.state}</span>
+    </button>
+  )
+}
+
 const Sidebar = ({ worktree, selected }: { readonly worktree: WorktreeView; readonly selected: string }) => {
   const entries = entriesOf(worktree)
   const group = (title: Group) => (
     <Fragment key={title}>
       <div className="entry-group">{title}</div>
-      {entries
-        .filter((entry) => groupOf(entry) === title)
-        .map((entry) => {
-          const look = lookOf(entry)
-          return (
-            <button
-              key={entryKey(entry)}
-              className={`entry ${entryKey(entry) === selected ? "on" : ""}`}
-              onClick={() => go(`wt/${worktree.id}/${entryKey(entry)}`)}
-            >
-              <span className={`icon ${look.tone}`}>{look.icon}</span>
-              <span className="label">{look.label}</span>
-              <span className={`state ${serviceEntryOf(entry) ? look.tone : "faint"}`}>{look.state}</span>
-            </button>
-          )
-        })}
+      {Array.filterMap(entries, (entry) =>
+        groupOf(entry) === title
+          ? Result.succeed(<EntryButton key={entryKey(entry)} worktree={worktree} entry={entry} selected={selected} />)
+          : Result.failVoid
+      )}
     </Fragment>
   )
   return <div className="panel sidebar">{groups.map(group)}</div>

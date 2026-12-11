@@ -1,4 +1,4 @@
-import { Context, Effect, FileSystem, Layer, Path, Record, type Scope, Stream, SubscriptionRef } from "effect"
+import { Array, Context, Effect, FileSystem, Layer, Path, Record, Result, type Scope, Stream, SubscriptionRef } from "effect"
 import type { Port } from "./Ids.ts"
 
 export type Route = { readonly host: string; readonly port: Port; readonly upstream?: string; readonly builtIn?: string }
@@ -13,12 +13,14 @@ export const traefikConfig = (routes: Readonly<Record<string, Route>>, upstreamH
         entries.map((route) => [routeId(route.host), { rule: `Host(\`${route.host}\`)`, service: route.builtIn ?? routeId(route.host) }])
       ),
       services: Object.fromEntries(
-        entries
-          .filter((route) => route.builtIn === undefined)
-          .map((route) => [
-            routeId(route.host),
-            { loadBalancer: { servers: [{ url: `http://${route.upstream ?? upstreamHost}:${route.port}` }] } }
-          ])
+        Array.filterMap(entries, (route) =>
+          route.builtIn === undefined
+            ? Result.succeed([
+                routeId(route.host),
+                { loadBalancer: { servers: [{ url: `http://${route.upstream ?? upstreamHost}:${route.port}` }] } }
+              ])
+            : Result.failVoid
+        )
       )
     }
   }

@@ -1,6 +1,6 @@
-import { Effect, Option, Schema, type Scope } from "effect"
+import { Array, Effect, Option, Predicate, Result, Schema, type Scope } from "effect"
 import { parseEnv } from "node:util"
-import type { Command, Env, Run } from "./Stack.ts"
+import { type Command, type Env, mergeEnvs, type Run } from "./Stack.ts"
 
 export class EnvError extends Schema.TaggedError<EnvError>()("EnvError", {
   source: Schema.String,
@@ -29,9 +29,11 @@ export const looksSensitive = (key: string) => /SECRET|PASSWORD|TOKEN|PRIVATE|_K
 
 const entriesOf = (values: Readonly<Record<string, unknown>>): Readonly<Record<string, EnvEntry>> =>
   Object.fromEntries(
-    Object.entries(values)
-      .filter(([, value]) => value !== undefined && value !== null)
-      .map(([key, value]) => [key, { value: String(value), sensitive: looksSensitive(key) }])
+    Array.filterMap(Object.entries(values), ([key, value]) =>
+      Predicate.isNullish(value)
+        ? Result.failVoid
+        : Result.succeed([key, { value: String(value), sensitive: looksSensitive(key) }] as const)
+    )
   )
 
 export const dotenv = (...files: ReadonlyArray<string>): EnvSource => ({
@@ -41,7 +43,7 @@ export const dotenv = (...files: ReadonlyArray<string>): EnvSource => ({
       context
         .readFile(`${context.root}/${file}`)
         .pipe(Effect.map(Option.match({ onNone: () => ({}), onSome: (text) => entriesOf(parseEnv(text)) })))
-    ).pipe(Effect.map((all) => all.reduce((merged, next) => ({ ...merged, ...next }), {})))
+    ).pipe(Effect.map((all) => mergeEnvs(all)))
 })
 
 const VarlockOutput = Schema.Struct({
@@ -68,9 +70,11 @@ export const varlock = (options: { readonly run?: Command; readonly path?: strin
     )
 
     return Object.fromEntries(
-      Object.entries(output.config)
-        .filter(([, item]) => item.value !== undefined && item.value !== null)
-        .map(([key, item]) => [key, { value: String(item.value), sensitive: item.isSensitive }])
+      Array.filterMap(Object.entries(output.config), ([key, item]) =>
+        Predicate.isNullish(item.value)
+          ? Result.failVoid
+          : Result.succeed([key, { value: String(item.value), sensitive: item.isSensitive }] as const)
+      )
     )
   })
 })

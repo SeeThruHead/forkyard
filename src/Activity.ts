@@ -1,5 +1,5 @@
 import { NodeHttpClient } from "@effect/platform-node"
-import { Array, Clock, Context, Effect, Layer, Record, Schedule, SubscriptionRef } from "effect"
+import { Array, Clock, Context, Effect, Layer, Record, Result, Schedule, SubscriptionRef } from "effect"
 import { HttpClient, HttpClientRequest } from "effect/http"
 import { ProxyAddress } from "./ProxyAddress.ts"
 import { routeId } from "./Router.ts"
@@ -10,12 +10,14 @@ const requestLine = /^traefik_router_requests_total\{[^}]*router="([^"@]+)@[^"]*
 
 type Sample = { readonly route: string; readonly requests: number }
 
-const samplesOf = (metrics: string): ReadonlyArray<Sample> =>
-  metrics
-    .split("\n")
-    .map((line) => requestLine.exec(line.trim()))
-    .filter((match) => match !== null)
-    .map(([, route = "", count = "0"]) => ({ route, requests: Number(count) }))
+const samplesOf = (metrics: string): ReadonlyArray<Sample> => Array.filterMap(metrics.split("\n"), sampleOf)
+
+const sampleOf = (line: string) => {
+  const match = requestLine.exec(line.trim())
+  if (match === null) return Result.failVoid
+  const [, route = "", count = "0"] = match
+  return Result.succeed<Sample>({ route, requests: Number(count) })
+}
 
 const totalOf = (samples: ReadonlyArray<Sample>) => samples.reduce((total, sample) => total + sample.requests, 0)
 

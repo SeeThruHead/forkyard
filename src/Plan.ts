@@ -1,4 +1,4 @@
-import { Array, Effect, Graph, Option, Schema } from "effect"
+import { Array, Effect, Graph, Option, Result, Schema } from "effect"
 import { Node } from "./Stack.ts"
 
 export class PlanError extends Schema.TaggedError<PlanError>()("PlanError", {
@@ -17,12 +17,12 @@ const calls = Node.$match({ Service: (service): ReadonlyArray<string> => service
 const unknownDependencies = (nodes: ReadonlyArray<Node>) => {
   const names = nodes.map(nodeName)
   return nodes.flatMap((node) => [
-    ...dependencies(node)
-      .filter((dep) => !names.includes(dep))
-      .map((dep) => `${nodeName(node)} needs ${dep}`),
-    ...calls(node)
-      .filter((callee) => !names.includes(callee))
-      .map((callee) => `${nodeName(node)} calls ${callee}`)
+    ...Array.filterMap(dependencies(node), (dep) =>
+      names.includes(dep) ? Result.failVoid : Result.succeed(`${nodeName(node)} needs ${dep}`)
+    ),
+    ...Array.filterMap(calls(node), (callee) =>
+      names.includes(callee) ? Result.failVoid : Result.succeed(`${nodeName(node)} calls ${callee}`)
+    )
   ])
 }
 

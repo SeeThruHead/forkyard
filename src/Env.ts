@@ -1,10 +1,10 @@
-import { Clock, Context, Effect, FiberSet, FileSystem, Layer, Metric, Option, Ref } from "effect"
+import { Array, Clock, Context, Effect, FiberSet, FileSystem, Layer, Metric, Option, Ref, Result } from "effect"
 import { EnvError, type EnvEntry, type EnvLoadContext, type EnvSource, looksSensitive } from "./EnvSource.ts"
 import { ownerOfWorktree, type Port, type ServiceName, type WorktreeId } from "./Ids.ts"
 import * as Metrics from "./Metrics.ts"
 import type { EnvVar } from "./Model.ts"
 import { Proc } from "./Proc.ts"
-import type { Env, ServiceNode, Worktree } from "./Stack.ts"
+import { type Env, mergeEnvs, type ServiceNode, type Worktree } from "./Stack.ts"
 
 export type Owned = { readonly value: string; readonly source: string }
 
@@ -91,7 +91,7 @@ const shown = (vars: ReadonlyArray<EnvVar>): ReadonlyArray<EnvVar> =>
 
 const valuesOf = (vars: ReadonlyArray<EnvVar>): Env => Object.fromEntries(vars.map((entry) => [entry.key, entry.value]))
 
-const merged = (loaded: ReadonlyArray<SourcedEnv>) => loaded.reduce<SourcedEnv>((all, next) => ({ ...all, ...next }), {})
+const merged = (loaded: ReadonlyArray<SourcedEnv>): SourcedEnv => mergeEnvs(loaded)
 
 const labelled =
   (source: EnvSource) =>
@@ -123,9 +123,9 @@ export class EnvResolver extends Context.Service<
 
       const loadContext = (worktree: Worktree, service: ServiceNode, ownedEnv: OwnedEnv): EnvLoadContext => {
         const overrides: Env = Object.fromEntries(
-          Object.entries(ownedEnv)
-            .filter(([key]) => visibleToSources(key))
-            .map(([key, entry]) => [key, entry.value])
+          Array.filterMap(Object.entries(ownedEnv), ([key, entry]) =>
+            visibleToSources(key) ? Result.succeed([key, entry.value] as const) : Result.failVoid
+          )
         )
         const exec: EnvLoadContext["exec"] = (run, cwd) =>
           proc

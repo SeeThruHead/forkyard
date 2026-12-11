@@ -1,4 +1,4 @@
-import { Clock, Context, Effect, FileSystem, Layer, Schema, type Scope } from "effect"
+import { Array, Clock, Context, Effect, FileSystem, Layer, Result, Schema, type Scope } from "effect"
 import { SecureRandom } from "effect/crypto"
 import { SqlClient } from "effect/sql"
 import { Os } from "./platform/Os.ts"
@@ -85,7 +85,11 @@ export class Registry extends Context.Service<
           yield* Effect.annotateCurrentSpan({ "forkyard.reaped": alive.length, "forkyard.stale_rows": rows.length - candidates.length })
           return {
             reaped: alive.length,
-            previousDaemons: [...new Set(rows.filter(fromAnotherDaemon(identity)).map((row) => row.daemon_id))]
+            previousDaemons: [
+              ...new Set(
+                Array.filterMap(rows, (row) => (fromAnotherDaemon(identity)(row) ? Result.succeed(row.daemon_id) : Result.failVoid))
+              )
+            ]
           }
         },
         Effect.tap(({ reaped }) => Effect.logInfo(`reaped ${reaped} orphaned processes from a previous daemon`))

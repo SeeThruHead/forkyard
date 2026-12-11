@@ -1,4 +1,5 @@
 import {
+  Array,
   Cause,
   Clock,
   Config,
@@ -15,6 +16,7 @@ import {
   Queue,
   RcMap,
   Ref,
+  Result,
   Schedule,
   Schema,
   Semaphore,
@@ -63,6 +65,7 @@ import {
   type Run,
   type ServiceNode,
   type Stack,
+  mergeEnvs,
   urlOf,
   type Watch,
   type Worktree
@@ -206,7 +209,12 @@ const targetsOf = (services: ReadonlyArray<ServiceNode>, infra: ReadonlyArray<In
 ]
 
 const rootsOf = (services: ReadonlyArray<ServiceNode>, own: ReadonlySet<string>, started: ReadonlySet<string>) =>
-  new Set([...services.filter((service) => isLongRunning(service) && own.has(service.name)).map((service) => service.name), ...started])
+  new Set([
+    ...Array.filterMap(services, (service) =>
+      isLongRunning(service) && own.has(service.name) ? Result.succeed(service.name) : Result.failVoid
+    ),
+    ...started
+  ])
 
 export class Supervisor extends Context.Service<
   Supervisor,
@@ -671,9 +679,9 @@ export class Supervisor extends Context.Service<
             Stream.map(
               (all) =>
                 new Set(
-                  Object.entries(all)
-                    .filter(([key, count]) => count > 0 && key.startsWith(`${sharedId}/`))
-                    .map(([key]) => key.slice(sharedId.length + 1))
+                  Array.filterMap(Object.entries(all), ([key, count]) =>
+                    count > 0 && key.startsWith(`${sharedId}/`) ? Result.succeed(key.slice(sharedId.length + 1)) : Result.failVoid
+                  )
                 )
             ),
             Stream.changesWith(sameNames)
@@ -884,7 +892,9 @@ export class Supervisor extends Context.Service<
           const infraNodes = nodes.filter(isInfra)
           const services = nodes.filter(isService)
           const specs = Object.fromEntries(infraNodes.map((node) => [node.spec.name, node.spec]))
-          const common = new Set<string>(infraNodes.filter((node) => node.spec.sharedBy !== undefined).map((node) => node.spec.name))
+          const common = new Set<string>(
+            Array.filterMap(infraNodes, (node) => (node.spec.sharedBy === undefined ? Result.failVoid : Result.succeed(node.spec.name)))
+          )
           const everything = new Set([...services.map((service) => service.name), ...infraNodes.map((node) => node.spec.name)])
           const readiness = yield* readinessOf(services)
           const shared = mode === "worktree" && stack.shared ? yield* joinShared(stack, worktree) : undefined
@@ -902,7 +912,7 @@ export class Supervisor extends Context.Service<
 
           const envOf = (service: ServiceNode): ServiceEnv =>
             Effect.forEach(service.uses, (name) => RcMap.get(leases, name)).pipe(
-              Effect.map((envs) => envs.reduce<OwnedEnv>((all, next) => ({ ...all, ...next }), owned("forkyard.config", service.env)))
+              Effect.map((envs): OwnedEnv => mergeEnvs(envs, owned("forkyard.config", service.env)))
             )
 
           const placeLocal = Effect.fnUntraced(function* (next: ReadonlySet<string>) {

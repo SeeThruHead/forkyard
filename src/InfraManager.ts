@@ -4,7 +4,16 @@ import { ProxyAddress } from "./ProxyAddress.ts"
 import { Proc } from "./Proc.ts"
 import { Router } from "./Router.ts"
 import { Tenants } from "./Tenants.ts"
-import { type Env, InfraError, type InfraServer, type InfraSpec, type InfraStarted, type InfraTools, type Worktree } from "./Stack.ts"
+import {
+  type Env,
+  InfraError,
+  mergeEnvs,
+  type InfraServer,
+  type InfraSpec,
+  type InfraStarted,
+  type InfraTools,
+  type Worktree
+} from "./Stack.ts"
 
 export type InfraLease = {
   readonly env: Env
@@ -82,7 +91,7 @@ export class InfraManager extends Context.Service<
             })
 
             const leases = yield* Effect.forEach(spec.uses ?? [], (dependency) => acquire(dependency, origin), { concurrency: "unbounded" })
-            const usesEnv = leases.reduce<Env>((all, lease) => ({ ...all, ...lease.env }), {})
+            const usesEnv = mergeEnvs(leases.map((lease) => lease.env))
 
             const started = yield* spec.start(instance, toolsFor(proc, instance), origin, usesEnv)
             yield* exposeRoutes(name, instance, started)

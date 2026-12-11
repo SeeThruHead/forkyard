@@ -1,4 +1,4 @@
-import { Context, Data, type Duration, Effect, Predicate, Ref, Schema, type Scope } from "effect"
+import { Context, Data, type Duration, Effect, Predicate, Record, Ref, Schema, type Scope } from "effect"
 import type { EnvSource } from "./EnvSource.ts"
 import type { InputsHook } from "./Inputs.ts"
 import {
@@ -31,7 +31,10 @@ export type ShellScript = { readonly shell: string }
 
 export type Run = Command | ShellScript
 
-export type Env = Readonly<Record<string, string>>
+export type Env = Record.ReadonlyRecord<string, string>
+
+export const mergeEnvs = <A>(envs: ReadonlyArray<Record.ReadonlyRecord<string, A>>, base: Record.ReadonlyRecord<string, A> = {}) =>
+  envs.reduce((merged, next) => Record.union(merged, next, (_, later) => later), base)
 
 export class InfraError extends Schema.TaggedError<InfraError>()("InfraError", {
   infra: Schema.String,
@@ -66,12 +69,12 @@ export type InfraTools = {
 export type InfraStarted = {
   readonly port: Port | undefined
   readonly env: Env
-  readonly routes: Readonly<Record<string, Port>>
+  readonly routes: Record.ReadonlyRecord<string, Port>
 }
 
 export type InfraServer = InfraStarted & {
   readonly instance: string
-  readonly urls: Readonly<Record<string, string>>
+  readonly urls: Record.ReadonlyRecord<string, string>
   readonly exclusive: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
 }
 
@@ -83,7 +86,7 @@ export type InfraSpec = {
   readonly sharedBy?: "machine" | "project"
   readonly variant?: string
   readonly uses?: ReadonlyArray<InfraSpec>
-  readonly actions?: Readonly<Record<string, InfraAction>>
+  readonly actions?: Record.ReadonlyRecord<string, InfraAction>
   readonly start: (
     instance: string,
     tools: InfraTools,

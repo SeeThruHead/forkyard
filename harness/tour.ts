@@ -1,5 +1,5 @@
 import { NodeRuntime, NodeServices } from "@effect/platform-node"
-import { Clock, Config, Console, Effect, FileSystem, Layer, Option, Path, Ref, Schedule, Schema, Stream } from "effect"
+import { Array, Clock, Config, Console, Effect, FileSystem, Layer, Option, Path, Ref, Result, Schedule, Schema, Stream } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import { ForkyardClient } from "../src/Client.ts"
 import { defaultHome } from "../src/main-daemon.ts"
@@ -336,9 +336,9 @@ const program = Effect.gen(function* () {
   const nwIds = [nwMain, nwFeat]
   const nwNow = yield* snapshot
   const notUp = nwIds.flatMap((id) =>
-    Object.entries(nwNow[wt(id)]?.services ?? {})
-      .filter(([, view]) => statePhase(view.state) !== "up")
-      .map(([name, view]) => `${id}/${name} ${stateLabel(view.state)}`)
+    Array.filterMap(Object.entries(nwNow[wt(id)]?.services ?? {}), ([name, view]) =>
+      statePhase(view.state) === "up" ? Result.failVoid : Result.succeed(`${id}/${name} ${stateLabel(view.state)}`)
+    )
   )
   const nwInfra = nwIds.flatMap((id) => Object.values(nwNow[wt(id)]?.infra ?? {})).filter((view) => !isInfraReady(view))
   yield* check("every service on both branches is ready or done", notUp.length === 0, notUp.join(", ") || `${nwIds.length} branches`)

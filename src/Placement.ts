@@ -1,8 +1,12 @@
+import { Array, Result } from "effect"
 import { Lifecycle, type ServiceNode } from "./Stack.ts"
 
 const runsOnce = Lifecycle.$match({ LongRunning: () => false, RunOnce: () => true })
 
 const isTask = (service: ServiceNode) => runsOnce(service.lifecycle)
+
+const namesWhere = (services: ReadonlyArray<ServiceNode>, keep: (service: ServiceNode) => boolean) =>
+  Array.filterMap(services, (service) => (keep(service) ? Result.succeed(service.name) : Result.failVoid))
 
 const growsInto = (local: ReadonlySet<string>) => (service: ServiceNode) => {
   if (isTask(service)) return false
@@ -14,7 +18,7 @@ const consumedBy = (services: ReadonlyArray<ServiceNode>, local: ReadonlySet<str
   services.filter((service) => !isTask(service) && local.has(service.name)).flatMap((service) => service.consumes)
 
 const settle = (services: ReadonlyArray<ServiceNode>, local: ReadonlySet<string>): ReadonlySet<string> => {
-  const next = new Set([...local, ...services.filter(growsInto(local)).map((service) => service.name), ...consumedBy(services, local)])
+  const next = new Set([...local, ...namesWhere(services, growsInto(local)), ...consumedBy(services, local)])
   if (next.size === local.size) return local
   return settle(services, next)
 }
@@ -39,7 +43,7 @@ export const localNames = (
   seeds: ReadonlySet<string>,
   common: ReadonlySet<string> = new Set()
 ): ReadonlySet<string> => {
-  const taskNames = new Set<string>(services.filter(isTask).map((task) => task.name))
+  const taskNames = new Set<string>(namesWhere(services, isTask))
   const placeable = new Set([...seeds].filter((name) => !taskNames.has(name) && !common.has(name)))
   return withTasks(services, settle(services, placeable))
 }

@@ -1,5 +1,5 @@
 import { NodeChildProcessSpawner, NodeFileSystem, NodePath } from "@effect/platform-node"
-import { Context, Effect, Layer } from "effect"
+import { Array, Context, Effect, Layer, Result } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import { spawnSync } from "node:child_process"
 import { join } from "node:path"
@@ -30,12 +30,14 @@ export class Os extends Context.Service<
 
 export const isShell = (run: Run): run is { readonly shell: string } => "shell" in run
 
-export const parseTable = (output: string): ReadonlyArray<ProcessRow> =>
-  output
-    .split("\n")
-    .map((line) => line.trim().split(/\s+/).map(Number))
-    .filter((parts) => parts.length === 4 && parts.every((part) => !Number.isNaN(part)))
-    .map(([pid, ppid, cpu, rssKb]) => ({ pid: pid!, ppid: ppid!, cpu: cpu!, rssKb: rssKb! }))
+export const parseTable = (output: string): ReadonlyArray<ProcessRow> => Array.filterMap(output.split("\n"), processRowOf)
+
+const processRowOf = (line: string) => {
+  const parts = line.trim().split(/\s+/).map(Number)
+  const [pid = NaN, ppid = NaN, cpu = NaN, rssKb = NaN] = parts
+  if (parts.length !== 4 || parts.some(Number.isNaN)) return Result.failVoid
+  return Result.succeed<ProcessRow>({ pid, ppid, cpu, rssKb })
+}
 
 const signal = (pid: number, name: NodeJS.Signals | 0) => Effect.try({ try: () => process.kill(pid, name), catch: () => false })
 
