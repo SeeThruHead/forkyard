@@ -1,5 +1,5 @@
 import { NodeRuntime, NodeServices } from "@effect/platform-node"
-import { Cause, Console, Effect, FileSystem, Layer, Option, Path, Stream } from "effect"
+import { Cause, Config, Console, Effect, FileSystem, Layer, Option, Path, Predicate, Schema, Stream } from "effect"
 import { Argument, CliError, Command, Flag } from "effect/cli"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import { ForkyardClient } from "../src/Client.ts"
@@ -12,7 +12,7 @@ import type { View } from "../tui/View.ts"
 import * as Service from "./service.ts"
 import { type EnvVar, isSettled, runOf, serviceUrl, type Snapshot, stateDetail, viewLabel, type WorktreeView } from "../src/Model.ts"
 
-const home = process.env.FORKYARD_HOME ?? defaultHome
+const home = Config.String("FORKYARD_HOME").pipe(Config.withDefault(defaultHome))
 
 const tooOld = (daemon: string) =>
   `the running forkyard daemon is ${daemon}, older than this forkyard (v${packageVersion}, protocol ${protocolVersion}). Restart the daemon to upgrade it.`
@@ -28,7 +28,7 @@ const client = Layer.unwrap(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const os = yield* Os
-    const socket = os.ipcPath(home)
+    const socket = os.ipcPath(yield* home)
 
     if (!(yield* fs.exists(socket))) return yield* Effect.fail("forkyard is not running. Start it with: forkyard daemon")
     return Layer.provideMerge(Layer.effectDiscard(requireCompatibleDaemon), ForkyardClient.layer(socket))
@@ -81,10 +81,10 @@ const describe = (worktree: WorktreeView) => {
   return [...infra, ...services].join("\n")
 }
 
-const invokedFrom = process.env["INIT_CWD"] ?? process.cwd()
+const invokedFrom = Config.String("INIT_CWD").pipe(Config.option, Effect.map(Option.getOrElse(() => process.cwd())))
 
 const target = Effect.fn("target")(function* (branch: Option.Option<string>) {
-  const root = yield* findRoot(invokedFrom)
+  const root = yield* findRoot(yield* invokedFrom)
   const name = Option.isSome(branch) ? branch.value : yield* branchOf(root)
 
   return { root, branch: name }
@@ -95,7 +95,7 @@ const snapshot = ForkyardClient.use((forkyard) =>
 )
 
 const runningHere = Effect.fn("runningHere")(function* () {
-  const root = yield* findRoot(invokedFrom)
+  const root = yield* findRoot(yield* invokedFrom)
   const match = Object.values(yield* snapshot).find((worktree) => worktree.root === root)
 
   if (!match) return yield* Effect.fail("this worktree is not running. Start it with: forkyard up")
@@ -108,7 +108,9 @@ const parseService = (name: string) => ServiceName.makeEffect(name).pipe(Effect.
 
 const branchFlag = Flag.String("branch").pipe(Flag.optional, Flag.withDescription("Branch name to use instead of the git branch"))
 
-const daemon = Command.make("daemon", {}, () => runDaemon(home)).pipe(Command.withDescription("Run the forkyard daemon in the foreground"))
+const daemon = Command.make("daemon", {}, () => home.pipe(Effect.flatMap(runDaemon))).pipe(
+  Command.withDescription("Run the forkyard daemon in the foreground")
+)
 
 const stoppedWhileStarting = (id: WorktreeId) =>
   `${id} stopped while starting. The reason is in the forkyard log: run forkyard attach, or read the daemon's output.`
@@ -261,7 +263,7 @@ const infraCommand = Command.make("infra", { infra: infraArgument, action: actio
 ).pipe(Command.withDescription("Run an action on this worktree's infra, e.g. forkyard infra postgres refresh-golden"))
 
 const startTarget = Effect.fn("startTarget")(function* () {
-  const root = yield* findRoot(invokedFrom).pipe(Effect.option)
+  const root = yield* findRoot(yield* invokedFrom).pipe(Effect.option)
   if (Option.isNone(root)) return undefined
   return { root: root.value, branch: yield* branchOf(root.value) }
 })
@@ -269,15 +271,22 @@ const startTarget = Effect.fn("startTarget")(function* () {
 const startingView = (checkout: { readonly root: AbsolutePath; readonly branch: string } | undefined): View =>
   checkout ? { _tag: "Checkout", ...checkout } : { _tag: "Home" }
 
+class TuiUnavailable extends Schema.TaggedError<TuiUnavailable>()("TuiUnavailable", { message: Schema.String }) {}
+
+const loadTui = Effect.tryPromise({
+  try: () => import("../tui/Attach.tsx"),
+  catch: (cause) => new TuiUnavailable({ message: `the terminal UI could not be loaded: ${String(cause)}` })
+})
+
 const attach = Command.make("attach", {}, () =>
   Effect.gen(function* () {
     const checkout = yield* startTarget()
-    const tui = yield* Effect.promise(() => import("../tui/Attach.tsx"))
+    const tui = yield* loadTui
     yield* tui.attach(yield* Effect.context<ForkyardClient>(), startingView(checkout))
   }).pipe(Effect.scoped, Effect.provide(client))
 ).pipe(Command.withDescription("Open the terminal UI on this checkout's worktree, or on every worktree when run elsewhere"))
 
-const serviceInstall = Command.make("install", {}, () => Service.install(home)).pipe(
+const serviceInstall = Command.make("install", {}, () => home.pipe(Effect.flatMap(Service.install))).pipe(
   Command.withDescription("Run the daemon as a login service (launchd on macOS, systemd on Linux and WSL)")
 )
 const serviceUninstall = Command.make("uninstall", {}, () => Service.uninstall).pipe(Command.withDescription("Remove the daemon service"))
@@ -313,8 +322,8 @@ const forkyard = Command.make("forkyard").pipe(
 )
 
 const messageOf = (error: unknown): string => {
-  if (typeof error === "string") return error
-  if (!(error instanceof Error)) return String(error)
+  if (Predicate.isString(error)) return error
+  if (!Predicate.isError(error)) return String(error)
   if (error.message) return error.message
   return error.cause === undefined ? "" : messageOf(error.cause)
 }

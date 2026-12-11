@@ -1,10 +1,10 @@
 import { NodeRuntime, NodeServices } from "@effect/platform-node"
-import { Clock, Console, Effect, FileSystem, Option, Path, Ref, Schedule, Stream } from "effect"
+import { Clock, Config, Console, Effect, FileSystem, Layer, Option, Path, Ref, Schedule, Schema, Stream } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import { ForkyardClient } from "../src/Client.ts"
 import { defaultHome } from "../src/main-daemon.ts"
 import { AbsolutePath, ownerOfWorktree, ServiceName, WorktreeId } from "../src/Ids.ts"
-import { type EnvVar, isSettled, runOf, type Snapshot, type WorktreeView } from "../src/Model.ts"
+import { type EnvVar, isSettled, runOf, type Snapshot } from "../src/Model.ts"
 
 type Target = { readonly app: string; readonly project: string; readonly branch: string }
 
@@ -21,6 +21,12 @@ const targets: ReadonlyArray<Target> = [
   { app: "northwind", project: "northwind", branch: "main" },
   { app: "northwind", project: "northwind", branch: "feat-gift-cards" }
 ]
+
+const forkyardHome = Config.String("FORKYARD_HOME").pipe(Config.withDefault(defaultHome))
+
+const mapleUrlConfig = Config.String("TOUR_MAPLE_URL").pipe(Config.option)
+
+const QueryRows = Schema.Array(Schema.Record(Schema.String, Schema.Unknown))
 
 const idOf = (target: Target) => WorktreeId.make(`${target.branch}.${target.project}`)
 
@@ -56,7 +62,7 @@ const program = Effect.gen(function* () {
   const path = yield* Path.Path
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   const root = path.resolve(".")
-  const home = process.env.FORKYARD_HOME ?? defaultHome
+  const home = yield* forkyardHome
   const socket = path.join(home, "forkyard.sock")
   const checks = yield* Ref.make<ReadonlyArray<string>>([])
   const say = (line: string) => Console.log(line).pipe(Effect.andThen(Ref.update(checks, (all) => [...all, line])))
@@ -115,7 +121,7 @@ const program = Effect.gen(function* () {
   )
   yield* say(`    ${branches.length} more branches settled in ${((allReady - mainsReady) / 1000).toFixed(1)} s`)
   yield* Effect.forEach(
-    Object.values(all) as ReadonlyArray<WorktreeView>,
+    Object.values(all),
     (worktree) =>
       say(
         `    ${worktree.id.padEnd(26)} ${Object.entries(worktree.services)
@@ -503,8 +509,8 @@ const program = Effect.gen(function* () {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ sql })
-        }).then((response) => response.json() as Promise<ReadonlyArray<Record<string, unknown>>>)
-      )
+        }).then((response) => response.json())
+      ).pipe(Effect.flatMap(Schema.decodeUnknownEffect(QueryRows)))
     const count = (sql: string) => query(sql).pipe(Effect.map((rows) => Number(rows[0]?.n ?? 0)))
     const eventually = (sql: string) =>
       count(sql).pipe(
@@ -584,9 +590,11 @@ const program = Effect.gen(function* () {
     yield* check("Bun and Python apps have logs without any OTel SDK", bunLogs > 0 && pythonLogs > 0)
   })
 
-  const mapleUrl = process.env.TOUR_MAPLE_URL
-  if (mapleUrl) yield* telemetryChecks(mapleUrl)
-  else yield* say("12. telemetry: skipped (run the daemon with FORKYARD_OTLP_URL pointing at a Maple and set TOUR_MAPLE_URL to check it)")
+  yield* Option.match(yield* mapleUrlConfig, {
+    onNone: () =>
+      say("12. telemetry: skipped (run the daemon with FORKYARD_OTLP_URL pointing at a Maple and set TOUR_MAPLE_URL to check it)"),
+    onSome: telemetryChecks
+  })
 
   const lines = yield* Ref.get(checks)
   const failed = lines.filter((line) => line.startsWith("FAIL")).length
@@ -598,7 +606,7 @@ const program = Effect.gen(function* () {
 
 program.pipe(
   Effect.scoped,
-  Effect.provide(ForkyardClient.layer(`${process.env.FORKYARD_HOME ?? defaultHome}/forkyard.sock`)),
+  Effect.provide(Layer.unwrap(forkyardHome.pipe(Effect.map((home) => ForkyardClient.layer(`${home}/forkyard.sock`))))),
   Effect.provide(NodeServices.layer),
   NodeRuntime.runMain
 )

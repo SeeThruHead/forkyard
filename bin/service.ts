@@ -1,4 +1,4 @@
-import { Console, Effect, FileSystem, Path, type PlatformError } from "effect"
+import { Config, Console, Effect, FileSystem, Path, type PlatformError } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import { homedir } from "node:os"
 import { fromPackage, isSourceCheckout, packageRoot } from "../src/Package.ts"
@@ -20,8 +20,10 @@ const daemonCommand = (): ReadonlyArray<string> => {
   return [process.execPath, ...runtimeFlags, fromPackage("dist", "bin", "forkyard.js"), "daemon"]
 }
 
-const serviceEnv = (): Readonly<Record<string, string>> => ({
-  PATH: process.env.PATH ?? "/usr/bin:/bin",
+const searchPath = Config.String("PATH").pipe(Config.withDefault("/usr/bin:/bin"))
+
+const serviceEnv = (pathVariable: string): Readonly<Record<string, string>> => ({
+  PATH: pathVariable,
   HOME: homedir(),
   ...Object.fromEntries(
     Object.entries(process.env).filter((entry): entry is [string, string] => entry[0].startsWith("FORKYARD_") && entry[1] !== undefined)
@@ -31,7 +33,7 @@ const serviceEnv = (): Readonly<Record<string, string>> => ({
 
 const xml = (text: string) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
 
-const plist = (logFile: string) => `<?xml version="1.0" encoding="UTF-8"?>
+const plist = (logFile: string, env: Readonly<Record<string, string>>) => `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
@@ -41,7 +43,7 @@ const plist = (logFile: string) => `<?xml version="1.0" encoding="UTF-8"?>
     .map((part) => `<string>${xml(part)}</string>`)
     .join("")}</array>
   <key>EnvironmentVariables</key>
-  <dict>${Object.entries(serviceEnv())
+  <dict>${Object.entries(env)
     .map(([key, value]) => `<key>${key}</key><string>${xml(value)}</string>`)
     .join("")}</dict>
   <key>RunAtLoad</key><true/>
@@ -52,14 +54,14 @@ const plist = (logFile: string) => `<?xml version="1.0" encoding="UTF-8"?>
 </plist>
 `
 
-const unit = () => `[Unit]
+const unit = (env: Readonly<Record<string, string>>) => `[Unit]
 Description=forkyard daemon
 
 [Service]
 ExecStart=${daemonCommand()
   .map((part) => (part.includes(" ") ? `"${part}"` : part))
   .join(" ")}
-${Object.entries(serviceEnv())
+${Object.entries(env)
   .map(([key, value]) => `Environment="${key}=${value}"`)
   .join("\n")}
 Restart=always
@@ -94,7 +96,7 @@ type ServiceManager = {
     logFile: string
   ) => Effect.Effect<
     string,
-    string | PlatformError.PlatformError,
+    string | PlatformError.PlatformError | Config.ConfigError,
     FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
   >
   readonly uninstall: Effect.Effect<void, PlatformError.PlatformError, FileSystem.FileSystem | ChildProcessSpawner.ChildProcessSpawner>
@@ -108,7 +110,7 @@ const launchd: ServiceManager = {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     yield* fs.makeDirectory(path.dirname(plistPath()), { recursive: true })
-    yield* fs.writeFileString(plistPath(), plist(logFile))
+    yield* fs.writeFileString(plistPath(), plist(logFile, serviceEnv(yield* searchPath)))
     yield* quietly("launchctl", "bootout", `${launchdTarget()}/${label}`)
     yield* run("launchctl", "bootstrap", launchdTarget(), plistPath()).pipe(Effect.flatMap(mustSucceed("launchctl bootstrap")))
     return `a launchd agent (${plistPath()}); it starts at login`
@@ -127,7 +129,7 @@ const systemd: ServiceManager = {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     yield* fs.makeDirectory(path.dirname(unitPath()), { recursive: true })
-    yield* fs.writeFileString(unitPath(), unit())
+    yield* fs.writeFileString(unitPath(), unit(serviceEnv(yield* searchPath)))
     yield* run("systemctl", "--user", "daemon-reload").pipe(Effect.flatMap(mustSucceed("systemctl daemon-reload")))
     yield* run("systemctl", "--user", "enable", "--now", "forkyard").pipe(
       Effect.flatMap(mustSucceed("systemctl enable (on WSL, set systemd=true under [boot] in /etc/wsl.conf)"))

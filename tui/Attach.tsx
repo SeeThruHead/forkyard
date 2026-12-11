@@ -1,5 +1,5 @@
 import { Box, render, Text, useApp, useStdout } from "ink"
-import { type Context, Effect, Fiber } from "effect"
+import { type Context, Effect, Fiber, Schema } from "effect"
 import { type ReactElement, useEffect, useReducer, useState } from "react"
 import { spawn } from "node:child_process"
 import { ForkyardClient } from "../src/Client.ts"
@@ -183,5 +183,10 @@ const App = ({ context, initial }: AppProps) => {
   )
 }
 
+export class TuiFailed extends Schema.TaggedError<TuiFailed>()("TuiFailed", { message: Schema.String }) {}
+
 export const attach = (context: Context.Context<ForkyardClient>, initial: View) =>
-  Effect.promise(() => render(<App context={context} initial={initial} />, { exitOnCtrlC: false }).waitUntilExit())
+  Effect.tryPromise({
+    try: () => render(<App context={context} initial={initial} />, { exitOnCtrlC: false }).waitUntilExit(),
+    catch: (cause) => new TuiFailed({ message: `the terminal UI stopped with an error: ${String(cause)}` })
+  })

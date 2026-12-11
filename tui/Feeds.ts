@@ -1,4 +1,4 @@
-import { Effect, FiberMap, Ref, Stream } from "effect"
+import { Clock, Effect, FiberMap, Ref, Stream } from "effect"
 import { ForkyardClient } from "../src/Client.ts"
 import { ownerOfInfra, type RunId, type WorktreeId } from "../src/Ids.ts"
 import { type InfraView, runOf, type ServiceView, type Snapshot, type UsageMap, type WorktreeView } from "../src/Model.ts"
@@ -26,7 +26,8 @@ type LineSink = (key: string, lines: ReadonlyArray<Line>) => void
 
 const followRun = (sink: LineSink, key: string, runId: RunId, label: string) =>
   ForkyardClient.use((forkyard) =>
-    Effect.sync(() => sink(key, [{ key, at: Date.now(), text: `── ${label} ──` }])).pipe(
+    Clock.currentTimeMillis.pipe(
+      Effect.flatMap((at) => Effect.sync(() => sink(key, [{ key, at, text: `── ${label} ──` }]))),
       Effect.andThen(
         forkyard.RunLog({ runId }).pipe(
           Stream.groupedWithin(500, "60 millis"),
