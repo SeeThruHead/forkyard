@@ -28,12 +28,12 @@ export const makeQuietSleep = Effect.fnUntraced(function* () {
   const wakeOnRequest = ({ worktree, service }: Target) => {
     if (!isRouted(service.exposure)) return Effect.void
 
-    return waker.sleepUntilRequested(hostOf(worktree, service.name), pins.pin(worktree.id, service.name, "start"))
+    return waker.sleepUntilRequested(hostOf(worktree, service.name), pins.pin({ id: worktree.id, kind: "start" }, service.name))
   }
 
   const putToSleep = ({ worktree, service }: Target, after: Duration.Input) =>
     pins
-      .unpin(worktree.id, service.name, "start")
+      .unpin({ id: worktree.id, kind: "start" }, service.name)
       .pipe(
         Effect.andThen(
           Effect.logInfo(
@@ -59,7 +59,7 @@ export const makeQuietSleep = Effect.fnUntraced(function* () {
   ) => {
     const routed = watched.services.filter((service) => isRouted(service.exposure))
 
-    const check = Stream.zipLatest(pins.changes(worktree.id, "own"), pins.changes(worktree.id, "start")).pipe(
+    const check = Stream.zipLatest(pins.changes({ id: worktree.id, kind: "own" }), pins.changes({ id: worktree.id, kind: "start" })).pipe(
       Stream.runHead,
       Effect.map(Option.getOrElse(() => nothingPinned)),
       Effect.flatMap((pinned) =>
@@ -74,7 +74,7 @@ export const makeQuietSleep = Effect.fnUntraced(function* () {
 
   const asleep = (target: Target) =>
     status
-      .service(target.worktree.id, target.service.name, { ...waitingViewOf(target), asleep: true })
+      .service({ id: target.worktree.id, name: target.service.name }, { ...waitingViewOf(target), asleep: true })
       .pipe(Effect.andThen(wakeOnRequest(target)), Effect.andThen(Effect.never), Effect.scoped)
 
   return { holdWhileDown, sleepWhenQuiet, asleep }

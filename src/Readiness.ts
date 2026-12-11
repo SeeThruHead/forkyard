@@ -17,15 +17,13 @@ const lastAnswer = (error: unknown) => {
   return String(error)
 }
 
-export const pollUntilReady = <A, E, R>(
-  what: string,
-  check: Effect.Effect<A, E, R>,
-  options: { readonly every: `${number} millis`; readonly within: `${number} seconds` }
-) =>
+export type Poll = { readonly what: string; readonly every: `${number} millis`; readonly within: `${number} seconds` }
+
+export const pollUntilReady = <A, E, R>(check: Effect.Effect<A, E, R>, options: Poll) =>
   check.pipe(
     Effect.timeout("2 seconds"),
     Effect.retry(Schedule.spaced(options.every).pipe(Schedule.upTo({ duration: options.within }))),
-    Effect.mapError((error) => new NotReady({ message: `${what} was not ready within ${options.within}: ${lastAnswer(error)}` }))
+    Effect.mapError((error) => new NotReady({ message: `${options.what} was not ready within ${options.within}: ${lastAnswer(error)}` }))
   )
 
 export const unlessItExits =

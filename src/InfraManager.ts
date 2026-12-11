@@ -12,12 +12,20 @@ import {
   type InfraSpec,
   type InfraStarted,
   type InfraTools,
+  type TenantRequest,
   type Worktree
 } from "./Stack.ts"
 
 export type InfraLease = {
   readonly env: Env
   readonly server: InfraServer
+}
+
+export type ActRequest = {
+  readonly spec: InfraSpec
+  readonly server: InfraServer
+  readonly worktree: Worktree
+  readonly action: string
 }
 
 const instanceOf = (spec: InfraSpec, worktree: Worktree) => {
@@ -56,7 +64,7 @@ export class InfraManager extends Context.Service<
   {
     readonly acquire: (spec: InfraSpec, worktree: Worktree) => Effect.Effect<InfraLease, InfraError, Scope.Scope>
     readonly running: Effect.Effect<ReadonlyArray<string>>
-    readonly act: (spec: InfraSpec, server: InfraServer, worktree: Worktree, action: string) => Effect.Effect<string, InfraError>
+    readonly act: (request: ActRequest) => Effect.Effect<string, InfraError>
   }
 >()("forkyard/InfraManager") {
   static readonly layer = (options: { readonly domain: string }) =>
@@ -69,16 +77,16 @@ export class InfraManager extends Context.Service<
         const tenants = yield* Tenants
         const requests = yield* Ref.make<Readonly<Record<string, { readonly spec: InfraSpec; readonly origin: Worktree }>>>({})
 
-        const hostFor = (name: InfraName, route: string, instance: string) =>
+        const hostFor = (route: string, instance: string) =>
           instance === "shared" ? `${route}.${options.domain}` : `${route}.${instance}.${options.domain}`
 
-        const exposeRoutes = (name: InfraName, instance: string, started: InfraStarted) =>
-          Effect.forEach(Object.entries(started.routes), ([route, port]) => router.expose({ host: hostFor(name, route, instance), port }), {
+        const exposeRoutes = (instance: string, started: InfraStarted) =>
+          Effect.forEach(Object.entries(started.routes), ([route, port]) => router.expose({ host: hostFor(route, instance), port }), {
             discard: true
           })
 
-        const urlsOf = (name: InfraName, instance: string, started: InfraStarted) =>
-          Object.fromEntries(Object.keys(started.routes).map((route) => [route, proxy.url(hostFor(name, route, instance))]))
+        const urlsOf = (instance: string, started: InfraStarted) =>
+          Object.fromEntries(Object.keys(started.routes).map((route) => [route, proxy.url(hostFor(route, instance))]))
 
         const startInstance = Effect.fn("InfraManager.start", { root: true })(
           function* (key: InfraKey) {
@@ -96,11 +104,11 @@ export class InfraManager extends Context.Service<
             const leases = yield* Effect.forEach(spec.uses ?? [], (dependency) => acquire(dependency, origin), { concurrency: "unbounded" })
             const usesEnv = mergeEnvs(leases.map((lease) => lease.env))
 
-            const started = yield* spec.start(instance, toolsFor(proc, instance), origin, usesEnv)
-            yield* exposeRoutes(name, instance, started)
+            const started = yield* spec.start({ instance, tools: toolsFor(proc, instance), origin, usesEnv })
+            yield* exposeRoutes(instance, started)
             const lock = yield* Semaphore.make(1)
 
-            return { ...started, instance, urls: urlsOf(name, instance, started), exclusive: lock.withPermit }
+            return { ...started, instance, urls: urlsOf(instance, started), exclusive: lock.withPermit }
           },
           (effect, key) =>
             effect.pipe(
@@ -119,22 +127,32 @@ export class InfraManager extends Context.Service<
 
         yield* Effect.addFinalizer(() => stopAllAtOnce)
 
-        const forgetTenant = (spec: InfraSpec, server: InfraServer, instance: string, tenant: Worktree) => {
+        const forgetTenant = (spec: InfraSpec, request: TenantRequest) => {
           if (!spec.reap) return Effect.succeed(false)
 
           return spec.reap
-            .forget(server, tenant, toolsFor(proc, instance))
-            .pipe(Effect.tap((dropped) => (dropped ? tenants.forget(spec.name, instance, tenant.id) : Effect.void)))
+            .forget(request)
+            .pipe(
+              Effect.tap((dropped) =>
+                dropped ? tenants.forget({ infra: spec.name, instance: request.server.instance }, request.worktree.id) : Effect.void
+              )
+            )
         }
 
-        const reap = Effect.fn("InfraManager.reap")(function* (spec: InfraSpec, server: InfraServer, instance: string) {
+        const reap = Effect.fn("InfraManager.reap")(function* (spec: InfraSpec, server: InfraServer) {
           if (!spec.reap) return []
           const graceMillis = Duration.toMillis(spec.reap.after)
 
           const dropped = yield* server.exclusive(
             tenants
-              .unused(spec.name, instance, graceMillis)
-              .pipe(Effect.flatMap((unused) => Effect.filter(unused, (tenant) => forgetTenant(spec, server, instance, tenant))))
+              .unused({ infra: spec.name, instance: server.instance }, graceMillis)
+              .pipe(
+                Effect.flatMap((unused) =>
+                  Effect.filter(unused, (tenant) =>
+                    forgetTenant(spec, { server, worktree: tenant, tools: toolsFor(proc, server.instance) })
+                  )
+                )
+              )
           )
 
           if (dropped.length > 0)
@@ -158,9 +176,9 @@ export class InfraManager extends Context.Service<
           const key: InfraKey = { name: spec.name, instance }
           yield* Ref.update(requests, (all) => ({ ...all, [keyOf(key)]: { spec, origin: worktree } }))
           const server = yield* RcMap.get(servers, key)
-          yield* tenants.use(spec.name, instance, worktree)
-          const env = yield* spec.tenant(server, worktree, toolsFor(proc, instance))
-          yield* reap(spec, server, instance).pipe(
+          yield* tenants.use({ infra: spec.name, instance }, worktree)
+          const env = yield* spec.tenant({ server, worktree, tools: toolsFor(proc, instance) })
+          yield* reap(spec, server).pipe(
             Effect.catchCause((cause) => Effect.logWarning(`infra ${spec.name}: could not reap unused tenants`, cause)),
             Effect.forkScoped
           )
@@ -168,7 +186,7 @@ export class InfraManager extends Context.Service<
           return { env, server }
         })
 
-        const act = Effect.fn("InfraManager.act")(function* (spec: InfraSpec, server: InfraServer, worktree: Worktree, action: string) {
+        const act = Effect.fn("InfraManager.act")(function* ({ spec, server, worktree, action }: ActRequest) {
           yield* Effect.annotateCurrentSpan({
             "forkyard.infra": spec.name,
             "forkyard.infra.action": action,
@@ -182,7 +200,7 @@ export class InfraManager extends Context.Service<
             return yield* new InfraError({ infra: spec.name, message: `no action "${action}" (available: ${known})` })
           }
 
-          return yield* run(server, worktree, toolsFor(proc, server.instance)).pipe(Effect.scoped)
+          return yield* run({ server, worktree, tools: toolsFor(proc, server.instance) }).pipe(Effect.scoped)
         })
 
         return InfraManager.of({ acquire, running: RcMap.keys(servers).pipe(Effect.map((keys) => Array.from(keys, keyOf))), act })

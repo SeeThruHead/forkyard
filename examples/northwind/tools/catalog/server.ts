@@ -12,7 +12,10 @@ const existing = await fetch(object)
 
 if (!existing.ok) await fetch(object, { method: "PUT", body: JSON.stringify(seed) })
 
-serve("catalog", Number(process.env.CATALOG_PORT ?? 4424), {
-  "GET /health": async () => ok({ ok: true }),
-  "GET /skus": async () => ok(await (await fetch(object)).json())
-})
+serve(
+  { name: "catalog", port: Number(process.env.CATALOG_PORT ?? 4424) },
+  {
+    "GET /health": async () => ok({ ok: true }),
+    "GET /skus": async () => ok(await (await fetch(object)).json())
+  }
+)

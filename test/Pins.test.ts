@@ -12,8 +12,11 @@ describe("pins", () => {
   it.effect("publishes every pin when many arrive at once", () =>
     Effect.gen(function* () {
       const pins = yield* Pins
-      yield* Effect.forEach(services, (service) => pins.pin(worktree, service, "start"), { concurrency: "unbounded", discard: true })
-      const published = yield* pins.changes(worktree, "start").pipe(Stream.runHead)
+      yield* Effect.forEach(services, (service) => pins.pin({ id: worktree, kind: "start" }, service), {
+        concurrency: "unbounded",
+        discard: true
+      })
+      const published = yield* pins.changes({ id: worktree, kind: "start" }).pipe(Stream.runHead)
 
       expect(Option.map(published, (names) => names.size)).toEqual(Option.some(services.length))
     }).pipe(Effect.provide(Pins.layer.pipe(Layer.provide(Database.layer(":memory:")))))

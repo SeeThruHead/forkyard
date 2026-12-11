@@ -311,6 +311,52 @@ const noNestedIf = {
   })
 }
 
+const isFnPipeline = (node) => {
+  const call = node.parent
+
+  if (call?.type !== "CallExpression") return false
+
+  if (call.arguments[0] === node) return false
+
+  if (isEffectMember(call.callee, ["fnUntraced"])) return true
+
+  return isEffectCall(call.callee, ["fn"])
+}
+
+const declaredName = (node) => {
+  if (node.id) return node.id.name
+
+  if (node.parent?.type === "VariableDeclarator") return node.parent.id.name
+
+  return undefined
+}
+
+const maxPositionalParams = {
+  meta: {
+    type: "suggestion",
+    docs: { description: "A function takes at most two positional parameters; more go in one named object" },
+    schema: [{ type: "object", properties: { publicApi: { type: "array", items: { type: "string" } } } }]
+  },
+  create: (context) => {
+    const publicApi = context.options[0]?.publicApi ?? []
+
+    const check = (node) => {
+      if (node.params.length <= 2) return
+
+      if (isFnPipeline(node)) return
+
+      if (publicApi.includes(declaredName(node))) return
+
+      context.report({
+        node,
+        message: `This function takes ${node.params.length} positional parameters. Take at most two, and put the rest in one named object.`
+      })
+    }
+
+    return { FunctionDeclaration: check, FunctionExpression: check, ArrowFunctionExpression: check }
+  }
+}
+
 const isLogical = (node) => node?.type === "LogicalExpression" && node.operator !== "??"
 
 const mixesLogic = (node) => {
@@ -355,6 +401,7 @@ export default {
     "no-double-cast": noDoubleCast,
     "no-in-guard": noInGuard,
     "no-nested-if": noNestedIf,
-    "no-mixed-conditions": noMixedConditions
+    "no-mixed-conditions": noMixedConditions,
+    "max-positional-params": maxPositionalParams
   }
 }

@@ -20,7 +20,7 @@ import {
   type WorktreeView
 } from "../../src/Model.ts"
 import { entriesOf, entryKey, serviceEntryOf, WorktreeEntry } from "../../src/WorktreeEntry.ts"
-import { allLogsAtom, daemonLogAtom, envAtom, envKey, restartAtom, runLogAtom, runsAtom, runsKey } from "./forkyard.ts"
+import { allLogsAtom, daemonLogAtom, envAtom, restartAtom, runLogAtom, runsAtom } from "./forkyard.ts"
 import { keyColor } from "./format.ts"
 import { go } from "./ui.tsx"
 
@@ -135,7 +135,7 @@ const RunPicker = ({
   readonly current: RunId | undefined
   readonly onPick: (runId: RunId) => void
 }) => {
-  const runs = resultLines(useAtomValue(runsAtom(runsKey(owner, service, version))))
+  const runs = resultLines(useAtomValue(runsAtom({ owner, service, version })))
 
   const [latest] = runs
 
@@ -159,7 +159,7 @@ const RunPicker = ({
 }
 
 const EnvView = ({ id, service, version }: { readonly id: WorktreeId; readonly service: string; readonly version: string }) => {
-  const vars = resultLines(useAtomValue(envAtom(envKey(id, ServiceName.make(service), version))))
+  const vars = resultLines(useAtomValue(envAtom({ id, service: ServiceName.make(service), version })))
 
   return (
     <div className="scroll">
@@ -260,7 +260,7 @@ const DaemonOutput = ({ filter }: { readonly filter: string }) => {
 }
 
 const InfraRun = ({ name, instance, filter }: { readonly name: string; readonly instance: string; readonly filter: string }) => {
-  const latest = resultLines(useAtomValue(runsAtom(runsKey(ownerOfInfra(instance), name, instance))))[0]
+  const latest = resultLines(useAtomValue(runsAtom({ owner: ownerOfInfra(instance), service: name, version: instance })))[0]
 
   if (!latest) return <p className="empty">No process output for {name}.</p>
 

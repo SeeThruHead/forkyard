@@ -184,7 +184,7 @@ export class Proc extends Context.Service<
             kind: "internal"
           })
 
-        const processLogger = (spawn: SpawnOptions, run: RunInfo, otlpUrl: string) =>
+        const processLogger = ({ spawn, run }: Launched, otlpUrl: string) =>
           OtlpLogger.make({
             url: `${otlpUrl}/v1/logs`,
             resource: {
@@ -219,11 +219,14 @@ export class Proc extends Context.Service<
 
         type Numbered = { readonly entry: OutputLine; readonly record: RunLine }
 
+        type Launched = { readonly spawn: SpawnOptions; readonly handle: Handle; readonly run: RunInfo; readonly span: Tracer.Span }
+
         const outputPipeline = (
-          handle: Handle,
-          run: RunInfo,
-          onLine: (line: Numbered) => Effect.Effect<void>,
-          announce: (line: Numbered) => Effect.Effect<void>
+          { handle, run }: Launched,
+          {
+            onLine,
+            announce
+          }: { readonly onLine: (line: Numbered) => Effect.Effect<void>; readonly announce: (line: Numbered) => Effect.Effect<void> }
         ) =>
           Stream.merge(lines(handle.stdout, "stdout"), lines(handle.stderr, "stderr")).pipe(
             Stream.zipWithIndex,
@@ -239,42 +242,38 @@ export class Proc extends Context.Service<
         const signalReadyLine = (spawn: SpawnOptions, logged: Deferred.Deferred<void>) => (entry: OutputLine) =>
           spawn.readyLine?.test(entry.line) ? Deferred.succeed(logged, undefined) : Effect.void
 
-        const forwardOutput = Effect.fnUntraced(function* (
-          spawn: SpawnOptions,
-          handle: Handle,
-          run: RunInfo,
-          span: Tracer.Span,
-          logged: Deferred.Deferred<void>
-        ) {
+        const forwardOutput = Effect.fnUntraced(function* (launched: Launched, logged: Deferred.Deferred<void>) {
+          const { spawn, span } = launched
           const otlpUrl = spawn.telemetry ? options.otlpUrl : undefined
-          const logger = otlpUrl ? yield* processLogger(spawn, run, otlpUrl) : undefined
+          const logger = otlpUrl ? yield* processLogger(launched, otlpUrl) : undefined
           const exported = exportLine(logger)
           const readyCheck = signalReadyLine(spawn, logged)
           const onLine = ({ entry }: Numbered) => Effect.all([exported(entry), readyCheck(entry)], { discard: true })
           const announce = ({ record }: Numbered) => status.log({ ...record, owner: spawn.owner, service: spawn.service })
 
-          yield* outputPipeline(handle, run, onLine, announce).pipe(
+          yield* outputPipeline(launched, { onLine, announce }).pipe(
             Effect.withParentSpan(span),
             Effect.withTracerEnabled(false),
             Effect.forkScoped
           )
         })
 
-        const recordExit = (spawn: SpawnOptions, run: RunInfo, span: Tracer.Span) => (code: number) =>
-          Effect.all(
-            [
-              runs.exited(run.id, code),
-              Effect.sync(() => span.attribute("process.exit_code", code)),
-              Metric.update(
-                Metric.withAttributes(Metrics.processExits, { "forkyard.service": spawn.service, "process.exit_code": String(code) }),
-                1
-              )
-            ],
-            { discard: true }
-          )
+        const recordExit =
+          ({ spawn, run, span }: Launched) =>
+          (code: number) =>
+            Effect.all(
+              [
+                runs.exited(run.id, code),
+                Effect.sync(() => span.attribute("process.exit_code", code)),
+                Metric.update(
+                  Metric.withAttributes(Metrics.processExits, { "forkyard.service": spawn.service, "process.exit_code": String(code) }),
+                  1
+                )
+              ],
+              { discard: true }
+            )
 
-        const exitOf = (spawn: SpawnOptions, handle: Handle, run: RunInfo, span: Tracer.Span) =>
-          exitCodeOf(handle).pipe(Effect.tap(recordExit(spawn, run, span)))
+        const exitOf = (launched: Launched) => exitCodeOf(launched.handle).pipe(Effect.tap(recordExit(launched)))
 
         const recentOutput = (run: RunInfo) => runs.lines(run.id).pipe(Effect.map((all) => all.slice(-12).map((line) => line.line)))
 
@@ -293,19 +292,21 @@ export class Proc extends Context.Service<
           const span = yield* lifetimeSpan(spawn, run)
           const logged = yield* Deferred.make<void>()
 
-          yield* forwardOutput(spawn, handle, run, span, logged)
+          const launched: Launched = { spawn, handle, run, span }
+
+          yield* forwardOutput(launched, logged)
           yield* countStart(spawn)
 
           return Spawned.make({
             pid,
             run: runRef(run),
-            exited: exitOf(spawn, handle, run, span),
+            exited: exitOf(launched),
             output: recentOutput(run),
             logged: Deferred.await(logged)
           })
         })
 
-        const failedExec = (spawn: SpawnOptions, code: number, output: string) =>
+        const failedExec = (spawn: SpawnOptions, { code, output }: { readonly code: number; readonly output: string }) =>
           new SpawnError({ service: spawn.service, message: `${commandLine(spawn.run)} exited ${code}: ${lastLines(output)}` })
 
         const exec = Effect.fn("Proc.exec")(function* (spawn: SpawnOptions) {
@@ -320,7 +321,7 @@ export class Proc extends Context.Service<
 
           yield* Effect.annotateCurrentSpan({ "process.exit_code": code })
 
-          if (code !== 0) return yield* failedExec(spawn, code, stderr || stdout)
+          if (code !== 0) return yield* failedExec(spawn, { code, output: stderr || stdout })
 
           return stdout
         })

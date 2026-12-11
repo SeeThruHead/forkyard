@@ -15,10 +15,12 @@ export type Session = {
   readonly touched: (targets: ReadonlyArray<InputsTarget>, base: string) => Effect.Effect<ReadonlySet<string>, InputsError>
 }
 
+export type ExecPlace = { readonly id: WorktreeId; readonly root: string }
+
 export class Changes extends Context.Service<
   Changes,
   {
-    readonly exec: (id: WorktreeId, root: string, run: Run) => Effect.Effect<string, InputsError>
+    readonly exec: (at: ExecPlace, run: Run) => Effect.Effect<string, InputsError>
     readonly session: (hook: InputsHook, worktree: Worktree) => Effect.Effect<Session>
   }
 >()("forkyard/Changes") {
@@ -27,15 +29,17 @@ export class Changes extends Context.Service<
     Effect.gen(function* () {
       const proc = yield* Proc
 
-      const scopedExec = (id: WorktreeId, root: string) => (run: Run) =>
-        proc
-          .exec({ owner: ownerOfWorktree(id), service: "changes", run, env: {}, cwd: root })
-          .pipe(Effect.mapError((error) => new InputsError({ message: error.message })))
+      const scopedExec =
+        ({ id, root }: ExecPlace) =>
+        (run: Run) =>
+          proc
+            .exec({ owner: ownerOfWorktree(id), service: "changes", run, env: {}, cwd: root })
+            .pipe(Effect.mapError((error) => new InputsError({ message: error.message })))
 
-      const exec = (id: WorktreeId, root: string, run: Run) => scopedExec(id, root)(run).pipe(Effect.scoped)
+      const exec = (at: ExecPlace, run: Run) => scopedExec(at)(run).pipe(Effect.scoped)
 
       const session = Effect.fn("Changes.session")(function* (hook: InputsHook, worktree: Worktree) {
-        const run = scopedExec(worktree.id, worktree.root)
+        const run = scopedExec(worktree)
         const cache = yield* Cache.make({ lookup: (command: Run) => run(command).pipe(Effect.scoped), capacity: 64 })
         const cachedExec = (command: Run) => Cache.get(cache, command)
         const inputsOf = (target: InputsTarget) => hook(target, { root: worktree.root, exec: cachedExec }).pipe(Effect.scoped)

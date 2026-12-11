@@ -6,7 +6,7 @@ const notifications = await clientFor(process.env.TEMPORAL_NAMESPACE_NOTIFICATIO
 
 const activities: BillingActivities = {
   charge: async (deliveryId) => {
-    await record(deliveryId, "card charged", namespace)
+    await record({ deliveryId, step: "card charged", namespace })
   },
   requestReceipt: async (deliveryId) => {
     await notifications.workflow.start("sendReceipt", {
@@ -14,8 +14,8 @@ const activities: BillingActivities = {
       workflowId: `receipt-${deliveryId}`,
       args: [deliveryId]
     })
-    await record(deliveryId, "receipt requested", namespace)
+    await record({ deliveryId, step: "receipt requested", namespace })
   }
 }
 
-await runWorker(namespace, queues.billing, activities)
+await runWorker(namespace, { taskQueue: queues.billing, activities })

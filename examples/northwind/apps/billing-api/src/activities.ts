@@ -1,4 +1,4 @@
-import { pool, post, who } from "@northwind/kit"
+import { pool, postWithHeaders, who } from "@northwind/kit"
 
 export type BillingActivities = {
   readonly capture: (chargeId: number) => Promise<void>
@@ -13,10 +13,9 @@ export const activities: BillingActivities = {
     await db.query("UPDATE charges SET status = 'captured', handled_by = $2 WHERE id = $1", [chargeId, me])
   },
   notifyCore: async (orderId) => {
-    await post(
-      `${process.env.CORE_API_URL}/internal/orders/${orderId}/paid`,
-      { by: me },
-      { "x-internal-secret": process.env.CORE_API_INTERNAL_HTTP_SHARED_SECRET ?? "" }
-    )
+    await postWithHeaders(`${process.env.CORE_API_URL}/internal/orders/${orderId}/paid`, {
+      body: { by: me },
+      headers: { "x-internal-secret": process.env.CORE_API_INTERNAL_HTTP_SHARED_SECRET ?? "" }
+    })
   }
 }

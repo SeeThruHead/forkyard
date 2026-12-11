@@ -28,13 +28,36 @@ const NamedFolder = Schema.Struct({ slug: Schema.String, root: Schema.String })
 
 const isNameFrom = (name: string, base: string) => name === base || new RegExp(`^${base}-\\d+$`).test(name)
 
-export const firstFreeName = (base: BranchSlug, project: ProjectName, taken: ReadonlySet<string>, attempt = 1): BranchSlug => {
-  const name = BranchSlug.make(attempt === 1 ? base : `${base}-${attempt}`)
+export type WantedName = { readonly base: BranchSlug; readonly project: ProjectName }
 
-  if (!taken.has(worktreeId(name, project))) return name
+export const firstFreeName = ({ base, project }: WantedName, taken: ReadonlySet<string>): BranchSlug => {
+  const freeFrom = (attempt: number): BranchSlug => {
+    const name = BranchSlug.make(attempt === 1 ? base : `${base}-${attempt}`)
 
-  return firstFreeName(base, project, taken, attempt + 1)
+    if (!taken.has(worktreeId(name, project))) return name
+
+    return freeFrom(attempt + 1)
+  }
+
+  return freeFrom(1)
 }
+
+const keptName = (
+  { base, project }: WantedName,
+  { mine, taken }: { readonly mine: string | undefined; readonly taken: ReadonlySet<string> }
+) => {
+  if (!mine) return undefined
+
+  if (taken.has(mine)) return undefined
+
+  const kept = mine.slice(0, -(project.length + 1))
+
+  if (!isNameFrom(kept, base)) return undefined
+
+  return BranchSlug.make(kept)
+}
+
+export type NameRequest = WantedName & { readonly root: AbsolutePath }
 
 type Identity = { readonly daemonId: DaemonId; readonly bootMinute: number }
 
@@ -54,7 +77,7 @@ export class Registry extends Context.Service<
       readonly owner: ProcessOwner
       readonly service: string
     }) => Effect.Effect<void, never, Scope.Scope>
-    readonly nameFor: (root: AbsolutePath, project: ProjectName, base: BranchSlug) => Effect.Effect<BranchSlug>
+    readonly nameFor: (request: NameRequest) => Effect.Effect<BranchSlug>
     readonly markUp: (worktree: DesiredWorktree) => Effect.Effect<void>
     readonly markDown: (id: WorktreeId) => Effect.Effect<void>
     readonly desiredUp: Effect.Effect<ReadonlyArray<DesiredWorktree>>
@@ -123,7 +146,7 @@ export class Registry extends Context.Service<
 
       const stillExists = (root: string) => fs.exists(root).pipe(Effect.orElseSucceed(() => false))
 
-      const nameFor = Effect.fn("Registry.nameFor")(function* (root: AbsolutePath, project: ProjectName, base: BranchSlug) {
+      const nameFor = Effect.fn("Registry.nameFor")(function* ({ root, project, base }: NameRequest) {
         const rows = yield* folders
         const mine = rows.find((row) => row.root === root)?.slug
 
@@ -133,11 +156,8 @@ export class Registry extends Context.Service<
         )
 
         const taken = new Set(others.map((row) => row.slug))
-        const kept = mine?.slice(0, -(project.length + 1))
 
-        if (mine && kept && isNameFrom(kept, base) && !taken.has(mine)) return BranchSlug.make(kept)
-
-        return firstFreeName(base, project, taken)
+        return keptName({ base, project }, { mine, taken }) ?? firstFreeName({ base, project }, taken)
       })
 
       const markUp = (worktree: DesiredWorktree) =>

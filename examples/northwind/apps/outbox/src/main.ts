@@ -26,7 +26,7 @@ const drain = async () => {
   )
 }
 
-serve("outbox health", Number(process.env.HEALTH_PORT ?? 3103), { "GET /health": async () => ok({ ok: true }) })
+serve({ name: "outbox health", port: Number(process.env.HEALTH_PORT ?? 3103) }, { "GET /health": async () => ok({ ok: true }) })
 
 setInterval(() => drain().catch((error: Error) => console.error(`outbox drain failed: ${error.message}`)), 500)
 

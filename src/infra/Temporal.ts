@@ -1,6 +1,6 @@
 import { Effect } from "effect"
 import { InfraName } from "../Ids.ts"
-import { cmd, type Env, type InfraError, type InfraServer, type InfraSpec, type InfraTools, type Worktree } from "../Stack.ts"
+import { cmd, type Env, type InfraError, type InfraSpec, type StartRequest, type TenantRequest } from "../Stack.ts"
 import { fetchOk, port, readyOrExit, upperSnake } from "./Shared.ts"
 
 export type TemporalTenant = {
@@ -22,7 +22,7 @@ const alreadyExists = (error: InfraError) => /already exists/i.test(error.messag
 export const dev = (options: Options): InfraSpec => {
   const name = InfraName.make(options.name ?? "temporal")
 
-  const start = Effect.fn("Temporal.start")(function* (_instance: string, tools: InfraTools) {
+  const start = Effect.fn("Temporal.start")(function* ({ tools }: StartRequest) {
     const grpc = yield* port(name)
     const ui = yield* port(name)
     const http = yield* port(name)
@@ -50,13 +50,13 @@ export const dev = (options: Options): InfraSpec => {
       env: {}
     })
 
-    yield* readyOrExit(name, started, fetchOk(`http://127.0.0.1:${http}/api/v1/namespaces`), "60 seconds")
-    yield* readyOrExit(name, started, fetchOk(`http://127.0.0.1:${ui}/`), "30 seconds")
+    yield* readyOrExit(started, { infra: name, check: fetchOk(`http://127.0.0.1:${http}/api/v1/namespaces`), within: "60 seconds" })
+    yield* readyOrExit(started, { infra: name, check: fetchOk(`http://127.0.0.1:${ui}/`), within: "30 seconds" })
 
     return { port: grpc, env: { TEMPORAL_HTTP_PORT: String(http) }, routes: { [name]: ui } }
   })
 
-  const tenant = Effect.fn("Temporal.tenant")(function* (server: InfraServer, worktree: Worktree, tools: InfraTools) {
+  const tenant = Effect.fn("Temporal.tenant")(function* ({ server, worktree, tools }: TenantRequest) {
     const namespace = (base: string) => (options.scope === "shared" ? `${worktree.id}-${base}` : base)
 
     const create = (base: string) =>

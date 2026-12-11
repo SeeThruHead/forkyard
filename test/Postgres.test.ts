@@ -46,8 +46,8 @@ describe.skipIf(!testPort)("postgres against a real server (FORKYARD_TEST_POSTGR
       Effect.gen(function* () {
         const project = yield* uniqueProject("goldenns")
         const spec = Postgres.docker({ scope: "shared", golden: snapshotOfMain })
-        yield* spec.tenant(server, worktreeOf(project, "main"), tools)
-        yield* spec.tenant(server, worktreeOf(project, "golden"), tools)
+        yield* spec.tenant({ server, worktree: worktreeOf(project, "main"), tools })
+        yield* spec.tenant({ server, worktree: worktreeOf(project, "golden"), tools })
 
         expect(yield* databases(project)).toEqual([
           { datname: `${project}__golden`, datistemplate: true },
@@ -70,8 +70,8 @@ describe.skipIf(!testPort)("postgres against a real server (FORKYARD_TEST_POSTGR
           database: (worktree) => `custom_${worktree.project}_${worktree.branch}`
         })
 
-        yield* spec.tenant(server, worktreeOf(project, "main"), tools)
-        const feature = yield* spec.tenant(server, worktreeOf(project, "feature"), tools).pipe(Effect.exit)
+        yield* spec.tenant({ server, worktree: worktreeOf(project, "main"), tools })
+        const feature = yield* spec.tenant({ server, worktree: worktreeOf(project, "feature"), tools }).pipe(Effect.exit)
 
         expect(Exit.isSuccess(feature)).toBe(true)
       }).pipe(Effect.scoped),
@@ -84,14 +84,14 @@ describe.skipIf(!testPort)("postgres against a real server (FORKYARD_TEST_POSTGR
       Effect.gen(function* () {
         const project = yield* uniqueProject("busy")
         const spec = Postgres.docker({ scope: "shared", golden: snapshotOfMain })
-        yield* spec.tenant(server, worktreeOf(project, "main"), tools)
+        yield* spec.tenant({ server, worktree: worktreeOf(project, "main"), tools })
         yield* SqlClient.SqlClient.use((sql) => sql`SELECT pg_sleep(3)`).pipe(
           Effect.provide(onDatabase(`${project}_main`)),
           Effect.ignore,
           Effect.forkScoped
         )
         yield* Effect.sleep("300 millis")
-        yield* spec.tenant(server, worktreeOf(project, "feature"), tools)
+        yield* spec.tenant({ server, worktree: worktreeOf(project, "feature"), tools })
 
         const reopened = yield* SqlClient.SqlClient.use((sql) => sql`SELECT 1 AS ok`).pipe(
           Effect.provide(onDatabase(`${project}_main`)),
@@ -110,14 +110,14 @@ describe.skipIf(!testPort)("postgres against a real server (FORKYARD_TEST_POSTGR
         const project = yield* uniqueProject("reap")
         const spec = Postgres.docker({ scope: "shared" })
         const feature = worktreeOf(project, "feature")
-        yield* spec.tenant(server, feature, tools)
+        yield* spec.tenant({ server, worktree: feature, tools })
         yield* SqlClient.SqlClient.use((sql) => sql`SELECT pg_sleep(3)`).pipe(
           Effect.provide(onDatabase(`${project}_feature`)),
           Effect.ignore,
           Effect.forkScoped
         )
         yield* Effect.sleep("300 millis")
-        const forgotten = spec.reap ? yield* spec.reap.forget(server, feature, tools) : undefined
+        const forgotten = spec.reap ? yield* spec.reap.forget({ server, worktree: feature, tools }) : undefined
 
         expect(forgotten).toBe(false)
         expect((yield* databases(project)).map((row) => row.datname)).toEqual([`${project}_feature`])

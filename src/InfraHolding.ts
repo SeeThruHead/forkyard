@@ -37,7 +37,7 @@ export const makeInfraHolding = Effect.fnUntraced(function* () {
 
     if (!entry) return yield* new InfraError({ infra: name, message: `${id} is not running ${name}` })
 
-    return yield* infra.act(entry.spec, entry.server, entry.worktree, action)
+    return yield* infra.act({ spec: entry.spec, server: entry.server, worktree: entry.worktree, action })
   })
 
   const recordStarted = (spec: InfraSpec, began: number) =>
@@ -59,13 +59,13 @@ export const makeInfraHolding = Effect.fnUntraced(function* () {
         "forkyard.infra.scope": spec.scope,
         "forkyard.infra.tenant": tenant.id
       })
-      yield* status.infra(worktree.id, spec.name, InfraView.cases.InfraStarting.make({ scope: spec.scope }))
+      yield* status.infra({ id: worktree.id, name: spec.name }, InfraView.cases.InfraStarting.make({ scope: spec.scope }))
 
       const began = yield* Clock.currentTimeMillis
       const lease = yield* infra.acquire(spec, tenant)
 
       yield* hold(worktree, { spec, server: lease.server })
-      yield* status.infra(worktree.id, spec.name, readyView(spec, lease.server))
+      yield* status.infra({ id: worktree.id, name: spec.name }, readyView(spec, lease.server))
       yield* recordStarted(spec, began)
 
       return owned(`infra:${spec.name}`, lease.env)
@@ -73,7 +73,7 @@ export const makeInfraHolding = Effect.fnUntraced(function* () {
     (effect, worktree, { spec }) =>
       effect.pipe(
         Effect.tapError((error) =>
-          status.infra(worktree.id, spec.name, InfraView.cases.InfraFailed.make({ scope: spec.scope, reason: String(error) }))
+          status.infra({ id: worktree.id, name: spec.name }, InfraView.cases.InfraFailed.make({ scope: spec.scope, reason: String(error) }))
         )
       )
   )

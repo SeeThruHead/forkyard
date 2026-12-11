@@ -26,7 +26,7 @@ export const separator = (text: string) => text.startsWith("── ")
 
 type LineSink = (key: string, lines: ReadonlyArray<Line>) => void
 
-const followRun = (sink: LineSink, key: string, runId: RunId, label: string) =>
+const followRun = (sink: LineSink, { key, runId, label }: { readonly key: string; readonly runId: RunId; readonly label: string }) =>
   ForkyardClient.use((forkyard) =>
     Clock.currentTimeMillis.pipe(
       Effect.flatMap((at) => Effect.sync(() => sink(key, [{ key, at, text: `── ${label} ──` }]))),
@@ -84,7 +84,10 @@ export const worktreeLogFeed = Effect.fn("Tui.worktreeLogFeed")(function* (id: W
   const followers = yield* FiberMap.make<string>()
   const following = yield* Ref.make<Readonly<Record<string, string>>>({})
 
-  const startIfNew = (key: string, marker: string, start: Effect.Effect<void, unknown, ForkyardClient>) =>
+  const startIfNew = (
+    key: string,
+    { marker, start }: { readonly marker: string; readonly start: Effect.Effect<void, unknown, ForkyardClient> }
+  ) =>
     Ref.get(following).pipe(
       Effect.flatMap((current) => {
         if (current[key] === marker) return Effect.void
@@ -100,15 +103,20 @@ export const worktreeLogFeed = Effect.fn("Tui.worktreeLogFeed")(function* (id: W
 
     if (!run) return Effect.void
 
-    return startIfNew(name, String(run.runId), followRun(sink, name, run.runId, `run #${run.run}, pid ${run.pid}`))
+    return startIfNew(name, {
+      marker: String(run.runId),
+      start: followRun(sink, { key: name, runId: run.runId, label: `run #${run.run}, pid ${run.pid}` })
+    })
   }
 
   const followReadyInfra = (name: string, instance: string) => {
     const start = latestInfraRun(name, instance).pipe(
-      Effect.flatMap((run) => (run ? followRun(sink, keyOfInfra(name), run.id, `${instance}, run #${run.n}`) : Effect.void))
+      Effect.flatMap((run) =>
+        run ? followRun(sink, { key: keyOfInfra(name), runId: run.id, label: `${instance}, run #${run.n}` }) : Effect.void
+      )
     )
 
-    return startIfNew(keyOfInfra(name), instance, start)
+    return startIfNew(keyOfInfra(name), { marker: instance, start })
   }
 
   const followInfra = ([name, view]: readonly [string, InfraView]) =>

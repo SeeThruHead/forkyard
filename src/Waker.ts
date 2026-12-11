@@ -50,7 +50,10 @@ export class Waker extends Context.Service<
           Effect.timeout("3 minutes")
         )
 
-      const forward = (request: HttpServerRequest.HttpServerRequest, method: HttpMethod.HttpMethod, target: Port) =>
+      const forward = (
+        request: HttpServerRequest.HttpServerRequest,
+        { method, target }: { readonly method: HttpMethod.HttpMethod; readonly target: Port }
+      ) =>
         http
           .execute(
             HttpClientRequest.make(method)(`http://127.0.0.1:${target}${request.url}`, {
@@ -81,7 +84,7 @@ export class Waker extends Context.Service<
         if (!HttpMethod.isHttpMethod(method)) return HttpServerResponse.text(`forkyard cannot forward ${method} requests`, { status: 405 })
         yield* wakeIfAsleep(host)
 
-        return yield* forward(request, method, yield* awakePort(host))
+        return yield* forward(request, { method, target: yield* awakePort(host) })
       })
 
       const handle = HttpServerRequest.HttpServerRequest.pipe(

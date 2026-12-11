@@ -78,7 +78,16 @@ export type InfraServer = InfraStarted & {
   readonly exclusive: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
 }
 
-export type InfraAction = (server: InfraServer, worktree: Worktree, tools: InfraTools) => Effect.Effect<string, InfraError, Scope.Scope>
+export type TenantRequest = { readonly server: InfraServer; readonly worktree: Worktree; readonly tools: InfraTools }
+
+export type StartRequest = {
+  readonly instance: string
+  readonly tools: InfraTools
+  readonly origin: Worktree
+  readonly usesEnv: Env
+}
+
+export type InfraAction = (request: TenantRequest) => Effect.Effect<string, InfraError, Scope.Scope>
 
 export type InfraSpec = {
   readonly name: InfraName
@@ -87,16 +96,11 @@ export type InfraSpec = {
   readonly variant?: string
   readonly uses?: ReadonlyArray<InfraSpec>
   readonly actions?: Record.ReadonlyRecord<string, InfraAction>
-  readonly start: (
-    instance: string,
-    tools: InfraTools,
-    origin: Worktree,
-    usesEnv: Env
-  ) => Effect.Effect<InfraStarted, InfraError, Scope.Scope>
-  readonly tenant: (server: InfraServer, worktree: Worktree, tools: InfraTools) => Effect.Effect<Env, InfraError, Scope.Scope>
+  readonly start: (request: StartRequest) => Effect.Effect<InfraStarted, InfraError, Scope.Scope>
+  readonly tenant: (request: TenantRequest) => Effect.Effect<Env, InfraError, Scope.Scope>
   readonly reap?: {
     readonly after: Duration.Input
-    readonly forget: (server: InfraServer, tenant: Worktree, tools: InfraTools) => Effect.Effect<boolean, InfraError>
+    readonly forget: (request: TenantRequest) => Effect.Effect<boolean, InfraError>
   }
 }
 
@@ -238,9 +242,9 @@ const runOnceShape = (
 
 const longRunningShape = (
   name: string,
-  props: ProcessProps,
-  requested: "started" | "healthy" | Readiness | undefined
+  props: ProcessProps
 ): Effect.Effect<{ readonly exposure: Exposure; readonly lifecycle: Lifecycle }, ConfigError> => {
+  const requested = props.ready === "exited" ? undefined : props.ready
   const ready = toReadiness(requested ?? (props.route ? "healthy" : "started"))
 
   if (!props.route && needsRoute(ready)) return Effect.fail(invalid(name, "a health check needs a route"))
@@ -252,7 +256,7 @@ const longRunningShape = (
 }
 
 const shapeOf = (name: string, props: ProcessProps) =>
-  props.ready === "exited" ? runOnceShape(name, props) : longRunningShape(name, props, props.ready)
+  props.ready === "exited" ? runOnceShape(name, props) : longRunningShape(name, props)
 
 const declare = Effect.fn("Service.process")(function* (rawName: string, props: ProcessProps) {
   const builder = yield* StackBuilder

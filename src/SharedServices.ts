@@ -52,7 +52,7 @@ export const makeSharedServices = Effect.fnUntraced(function* () {
     )
 
   const mirror = (target: Target, ready: Ready) => (state: ServiceState) => {
-    const apply = status.serviceState(target.worktree.id, target.service.name, state)
+    const apply = status.serviceState({ id: target.worktree.id, name: target.service.name }, state)
     const thenSignal = (signal: Effect.Effect<void>) => () => apply.pipe(Effect.andThen(signal))
 
     return ServiceState.match(state, {
@@ -88,7 +88,7 @@ export const makeSharedServices = Effect.fnUntraced(function* () {
   const useShared = Effect.fnUntraced(function* (target: Target, use: { readonly shared: SharedRun; readonly ready: Ready }) {
     const sharedId = use.shared.worktree.id
 
-    yield* status.service(target.worktree.id, target.service.name, { ...waitingViewOf(target), sharedWith: sharedId })
+    yield* status.service({ id: target.worktree.id, name: target.service.name }, { ...waitingViewOf(target), sharedWith: sharedId })
     yield* demand(sharedId, target.service.name)
 
     return yield* Effect.all([followState(target, { sharedId, ready: use.ready }), followRoute(target, sharedId)], {

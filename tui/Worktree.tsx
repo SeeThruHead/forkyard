@@ -48,7 +48,10 @@ const allLines = (logs: Logs): ReadonlyArray<Line> =>
     .sort((a, b) => a.at - b.at)
     .slice(-5000)
 
-const linesFor = (entry: WorktreeEntry, logs: Logs, daemon: ReadonlyArray<Line>): ReadonlyArray<Line> => {
+const linesFor = (
+  entry: WorktreeEntry,
+  { logs, daemon }: { readonly logs: Logs; readonly daemon: ReadonlyArray<Line> }
+): ReadonlyArray<Line> => {
   const ofEntry = (): ReadonlyArray<Line> => logs.byKey[entryKey(entry)] ?? []
 
   return WorktreeEntry.$match(entry, {
@@ -183,7 +186,7 @@ export const Worktree = ({
 
   const entries = entriesOf(worktree)
   const entry = entries[Math.min(selected, entries.length - 1)] ?? WorktreeEntry.All()
-  const visible = useMemo(() => linesFor(entry, logs, daemon).filter(matches(filter)), [entry, logs, daemon, filter])
+  const visible = useMemo(() => linesFor(entry, { logs, daemon }).filter(matches(filter)), [entry, logs, daemon, filter])
   const height = Math.max(5, rows - 6)
   const end = Math.max(0, visible.length - scroll)
   const shown = visible.slice(Math.max(0, end - height), end)

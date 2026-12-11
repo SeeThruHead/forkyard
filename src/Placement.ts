@@ -1,6 +1,12 @@
 import { Array, Result } from "effect"
 import { Lifecycle, type ServiceNode } from "./Stack.ts"
 
+export type OwnedRequest = {
+  readonly services: ReadonlyArray<ServiceNode>
+  readonly pinned: ReadonlySet<string>
+  readonly sharedAcrossWorktrees?: ReadonlySet<string>
+}
+
 const runsOnce = Lifecycle.$match({ LongRunning: () => false, RunOnce: () => true })
 
 const isTask = (service: ServiceNode) => runsOnce(service.lifecycle)
@@ -8,51 +14,56 @@ const isTask = (service: ServiceNode) => runsOnce(service.lifecycle)
 const namesWhere = (services: ReadonlyArray<ServiceNode>, keep: (service: ServiceNode) => boolean) =>
   Array.filterMap(services, (service) => (keep(service) ? Result.succeed(service.name) : Result.failVoid))
 
-const growsInto = (local: ReadonlySet<string>) => (service: ServiceNode) => {
+const growsInto = (owned: ReadonlySet<string>) => (service: ServiceNode) => {
   if (isTask(service)) return false
 
-  if (service.calls.some((callee) => local.has(callee))) return true
+  if (service.calls.some((callee) => owned.has(callee))) return true
 
-  return service.uses.some((infra) => local.has(infra))
+  return service.uses.some((infra) => owned.has(infra))
 }
 
-const consumedBy = (services: ReadonlyArray<ServiceNode>, local: ReadonlySet<string>) =>
-  services.filter((service) => !isTask(service) && local.has(service.name)).flatMap((service) => service.consumes)
+const isOwnedService = (owned: ReadonlySet<string>) => (service: ServiceNode) => {
+  if (isTask(service)) return false
 
-const settle = (services: ReadonlyArray<ServiceNode>, local: ReadonlySet<string>): ReadonlySet<string> => {
-  const next = new Set([...local, ...namesWhere(services, growsInto(local)), ...consumedBy(services, local)])
+  return owned.has(service.name)
+}
 
-  if (next.size === local.size) return local
+const consumedBy = (services: ReadonlyArray<ServiceNode>, owned: ReadonlySet<string>) =>
+  services.filter(isOwnedService(owned)).flatMap((service) => service.consumes)
+
+const settle = (services: ReadonlyArray<ServiceNode>, owned: ReadonlySet<string>): ReadonlySet<string> => {
+  const next = new Set([...owned, ...namesWhere(services, growsInto(owned)), ...consumedBy(services, owned)])
+
+  if (next.size === owned.size) return owned
 
   return settle(services, next)
 }
 
-const neededBy = (services: ReadonlyArray<ServiceNode>, local: ReadonlySet<string>, task: ServiceNode) =>
-  services.some((service) => local.has(service.name) && service.after.includes(task.name))
+const waitsOn = (owned: ReadonlySet<string>, task: ServiceNode) => (service: ServiceNode) => {
+  if (!owned.has(service.name)) return false
 
-const runsHere = (services: ReadonlyArray<ServiceNode>, local: ReadonlySet<string>) => (task: ServiceNode) => {
-  if (local.has(task.name)) return false
-
-  if (!neededBy(services, local, task)) return false
-
-  return task.prepares.every((infra) => local.has(infra))
+  return service.after.includes(task.name)
 }
 
-const withTasks = (services: ReadonlyArray<ServiceNode>, local: ReadonlySet<string>): ReadonlySet<string> => {
-  const tasks = services.filter(isTask).filter(runsHere(services, local))
+const runsHere = (services: ReadonlyArray<ServiceNode>, owned: ReadonlySet<string>) => (task: ServiceNode) => {
+  if (owned.has(task.name)) return false
 
-  if (tasks.length === 0) return local
+  if (!services.some(waitsOn(owned, task))) return false
 
-  return withTasks(services, new Set([...local, ...tasks.map((task) => task.name)]))
+  return task.prepares.every((infra) => owned.has(infra))
 }
 
-export const localNames = (
-  services: ReadonlyArray<ServiceNode>,
-  seeds: ReadonlySet<string>,
-  common: ReadonlySet<string> = new Set()
-): ReadonlySet<string> => {
+const withTasks = (services: ReadonlyArray<ServiceNode>, owned: ReadonlySet<string>): ReadonlySet<string> => {
+  const tasks = services.filter(isTask).filter(runsHere(services, owned))
+
+  if (tasks.length === 0) return owned
+
+  return withTasks(services, new Set([...owned, ...tasks.map((task) => task.name)]))
+}
+
+export const ownedNames = ({ services, pinned, sharedAcrossWorktrees = new Set() }: OwnedRequest): ReadonlySet<string> => {
   const taskNames = new Set<string>(namesWhere(services, isTask))
-  const placeable = new Set([...seeds].filter((name) => !taskNames.has(name) && !common.has(name)))
+  const placeable = new Set([...pinned].filter((name) => !taskNames.has(name)).filter((name) => !sharedAcrossWorktrees.has(name)))
 
   return withTasks(services, settle(services, placeable))
 }

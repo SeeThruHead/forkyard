@@ -10,7 +10,7 @@ type PinRow = typeof PinRow.Type
 
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(PinRow))
 
-type PinScope = { readonly id: WorktreeId; readonly kind: PinKind }
+export type PinScope = { readonly id: WorktreeId; readonly kind: PinKind }
 
 const pinnedName =
   ({ id, kind }: PinScope) =>
@@ -29,9 +29,9 @@ const sameNames = (a: ReadonlySet<string>, b: ReadonlySet<string>) => a.size ===
 export class Pins extends Context.Service<
   Pins,
   {
-    readonly pin: (id: WorktreeId, service: string, kind: PinKind) => Effect.Effect<void>
-    readonly unpin: (id: WorktreeId, service: string, kind: PinKind) => Effect.Effect<void>
-    readonly changes: (id: WorktreeId, kind: PinKind) => Stream.Stream<ReadonlySet<string>>
+    readonly pin: (scope: PinScope, service: string) => Effect.Effect<void>
+    readonly unpin: (scope: PinScope, service: string) => Effect.Effect<void>
+    readonly changes: (scope: PinScope) => Stream.Stream<ReadonlySet<string>>
   }
 >()("forkyard/Pins") {
   static readonly layer = Layer.effect(
@@ -46,15 +46,15 @@ export class Pins extends Context.Service<
       const thenPublish = <E>(change: Effect.Effect<unknown, E>) =>
         change.pipe(Effect.orDie, Effect.andThen(reload), Semaphore.withPermit(writing))
 
-      const pin = (id: WorktreeId, service: string, kind: PinKind) =>
+      const pin = ({ id, kind }: PinScope, service: string) =>
         thenPublish(sql`INSERT OR IGNORE INTO pins (worktree, service, kind) VALUES (${id}, ${service}, ${kind})`)
 
-      const unpin = (id: WorktreeId, service: string, kind: PinKind) =>
+      const unpin = ({ id, kind }: PinScope, service: string) =>
         thenPublish(sql`DELETE FROM pins WHERE worktree = ${id} AND service = ${service} AND kind = ${kind}`)
 
-      const changes = (id: WorktreeId, kind: PinKind) =>
+      const changes = (scope: PinScope) =>
         SubscriptionRef.changes(state).pipe(
-          Stream.map((rows) => namesIn(rows, { id, kind })),
+          Stream.map((rows) => namesIn(rows, scope)),
           Stream.changesWith(sameNames)
         )
 

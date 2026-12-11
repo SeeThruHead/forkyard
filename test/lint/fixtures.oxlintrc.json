@@ -9,6 +9,7 @@
     "forkyard/no-in-guard": "error",
     "forkyard/no-nested-if": "error",
     "forkyard/no-mixed-conditions": "error",
+    "forkyard/max-positional-params": ["error", { "publicApi": ["make"] }],
     "typescript/no-non-null-assertion": "error",
     "forkyard/no-accumulating-spread": "error"
   }

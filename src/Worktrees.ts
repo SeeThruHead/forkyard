@@ -77,7 +77,7 @@ export class Worktrees extends Context.Service<
           })
 
         const worktreeFor = Effect.fn("Worktrees.worktreeFor")(function* (stack: Stack, request: UpRequest) {
-          const name = yield* registry.nameFor(request.root, stack.name, yield* baseName(request))
+          const name = yield* registry.nameFor({ root: request.root, project: stack.name, base: yield* baseName(request) })
           const id = worktreeId(name, stack.name)
           yield* Effect.annotateCurrentSpan({ "forkyard.worktree": id })
 

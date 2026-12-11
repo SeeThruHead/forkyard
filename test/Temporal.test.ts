@@ -30,7 +30,7 @@ const toolsFailingWith = (message: string): InfraTools => ({
 
 const tenantWith = (message: string) =>
   Temporal.dev({ scope: "shared", namespaces: ["orders"] })
-    .tenant(server, worktree, toolsFailingWith(message))
+    .tenant({ server, worktree, tools: toolsFailingWith(message) })
     .pipe(Effect.scoped, Effect.exit)
 
 describe("temporal namespaces", () => {

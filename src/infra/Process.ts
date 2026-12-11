@@ -1,6 +1,6 @@
 import { Effect } from "effect"
 import { InfraName, type Port } from "../Ids.ts"
-import { type Env, InfraError, type InfraServer, type InfraSpec, type InfraTools, type Run, toRun, type Worktree } from "../Stack.ts"
+import { type Env, InfraError, type InfraSpec, type Run, type StartRequest, type TenantRequest, toRun, type Worktree } from "../Stack.ts"
 import { fetchOk, port, readyOrExit, upperSnake } from "./Shared.ts"
 
 export type ProcessTenant = {
@@ -28,7 +28,7 @@ export const infra = (options: Options): InfraSpec => {
   const health = options.health ?? "/health"
   const provides = options.provides ?? ((process: ProcessTenant) => ({ [`${upperSnake(options.name)}_URL`]: process.url }))
 
-  const start = Effect.fn("Process.start")(function* (instance: string, tools: InfraTools, origin: Worktree, usesEnv: Env) {
+  const start = Effect.fn("Process.start")(function* ({ instance, tools, origin, usesEnv }: StartRequest) {
     const listen = yield* port(name)
 
     const extra = yield* Effect.forEach(options.ports ?? [], (key) =>
@@ -46,12 +46,12 @@ export const infra = (options: Options): InfraSpec => {
       cwd
     })
 
-    yield* readyOrExit(name, started, fetchOk(`http://127.0.0.1:${listen}${health}`), "60 seconds")
+    yield* readyOrExit(started, { infra: name, check: fetchOk(`http://127.0.0.1:${listen}${health}`), within: "60 seconds" })
 
     return { port: listen, env: named, routes: { [options.name]: listen } }
   })
 
-  const tenant = Effect.fn("Process.tenant")(function* (server: InfraServer, worktree: Worktree) {
+  const tenant = Effect.fn("Process.tenant")(function* ({ server, worktree }: TenantRequest) {
     const listen = server.port
 
     if (!listen) return yield* new InfraError({ infra: name, message: "process has no port" })

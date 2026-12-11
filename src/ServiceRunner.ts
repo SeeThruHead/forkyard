@@ -87,16 +87,17 @@ export const makeServiceRunner = Effect.fnUntraced(function* (options: {
       () => Semaphore.release(startup, 1)
     )
 
-  const setState = ({ worktree, service }: Target, state: ServiceState) => status.serviceState(worktree.id, service.name, state)
+  const setState = ({ worktree, service }: Target, state: ServiceState) =>
+    status.serviceState({ id: worktree.id, name: service.name }, state)
 
   const waitHealthy = (port: Port, healthPath: string) =>
-    pollUntilReady(healthPath, http.get(`http://127.0.0.1:${port}${healthPath}`), { every: "100 millis", within: "60 seconds" }).pipe(
+    pollUntilReady(http.get(`http://127.0.0.1:${port}${healthPath}`), { what: healthPath, every: "100 millis", within: "60 seconds" }).pipe(
       Effect.asVoid,
       Effect.withSpan("Supervisor.waitHealthy", { attributes: { "server.port": port, "url.path": healthPath } })
     )
 
   const waitRouted = (base: string, healthPath: string) =>
-    pollUntilReady(base, http.get(`${base}${healthPath}`), { every: "100 millis", within: "10 seconds" }).pipe(
+    pollUntilReady(http.get(`${base}${healthPath}`), { what: base, every: "100 millis", within: "10 seconds" }).pipe(
       Effect.asVoid,
       Effect.catch(() => Effect.logWarning(`${base} is healthy but not reachable through the proxy yet`)),
       Effect.withSpan("Supervisor.waitRouted", { attributes: { "url.full": `${base}${healthPath}` } })
@@ -138,11 +139,14 @@ export const makeServiceRunner = Effect.fnUntraced(function* (options: {
     })
 
   const resolveEnv = ({ worktree, service }: Target, request: { readonly owned: OwnedEnv; readonly port: Port | undefined }) =>
-    env.resolve(worktree, service, {
-      ...telemetryDefaults(worktree, service, daemonContext),
-      ...request.owned,
-      ...daemonEnv(worktree, service, request.port, daemonContext)
-    })
+    env.resolve(
+      { worktree, service },
+      {
+        ...telemetryDefaults({ worktree, service }, daemonContext),
+        ...request.owned,
+        ...daemonEnv({ worktree, service, port: request.port }, daemonContext)
+      }
+    )
 
   const allocateNamedPorts = (service: ServiceNode) =>
     Effect.forEach(service.ports, (key) => allocatePort.pipe(Effect.map((port) => [key, String(port)] as const))).pipe(
@@ -330,7 +334,7 @@ export const makeServiceRunner = Effect.fnUntraced(function* (options: {
     const { env: serviceEnv, readiness, moved } = supervision
     const ready = yield* readyOf(readiness, target.service.name)
 
-    yield* status.service(target.worktree.id, target.service.name, waitingViewOf(target))
+    yield* status.service({ id: target.worktree.id, name: target.service.name }, waitingViewOf(target))
     yield* awaitDependencies(target.service, readiness)
 
     return yield* Lifecycle.$match(target.service.lifecycle, {

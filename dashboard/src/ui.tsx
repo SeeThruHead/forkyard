@@ -15,7 +15,7 @@ import {
   viewLabel,
   type WorktreeView
 } from "../../src/Model.ts"
-import { envAtom, envKey, restartAtom, runLogAtom, runsAtom, runsKey } from "./forkyard.ts"
+import { envAtom, restartAtom, runLogAtom, runsAtom } from "./forkyard.ts"
 
 const subscribeHash = (notify: () => void) => {
   window.addEventListener("hashchange", notify)
@@ -164,7 +164,7 @@ export const Logs = ({
   readonly runId: RunId | undefined
   readonly onPick: (runId: RunId) => void
 }) => {
-  const runs = useAtomValue(runsAtom(runsKey(owner, service, version)))
+  const runs = useAtomValue(runsAtom({ owner, service, version }))
 
   return show(runs, (list) => {
     const chosen = list.find((run) => run.id === runId)?.id ?? list[0]?.id
@@ -198,7 +198,7 @@ export const EnvTable = ({
   readonly service: ServiceName
   readonly version: string
 }) => {
-  const env = useAtomValue(envAtom(envKey(id, service, version)))
+  const env = useAtomValue(envAtom({ id, service, version }))
 
   return show(env, (vars) => (
     <table>

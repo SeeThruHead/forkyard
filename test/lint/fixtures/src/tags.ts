@@ -46,3 +46,5 @@ export const mixed = (a: boolean, b: boolean, c: boolean) => a || (b && c)
 export const chosen = (a: boolean, b: boolean) => (a && b ? "both" : "not both")
 
 export const first = (names: ReadonlyArray<string>) => names[0]!
+
+export const crowded = (worktree: string, service: string, port: number) => `${worktree}/${service}:${port}`

@@ -11,13 +11,13 @@ const activities: DispatchActivities = {
 
     if (!courier) throw new Error("no couriers")
     await pool.query("UPDATE deliveries SET courier_id = $1 WHERE id = $2", [courier.id, deliveryId])
-    await record(deliveryId, `courier ${courier.name} assigned`, namespace)
+    await record({ deliveryId, step: `courier ${courier.name} assigned`, namespace })
 
     return courier.name
   },
   requestCharge: async (deliveryId) => {
     await billing.workflow.start("chargeDelivery", { taskQueue: queues.billing, workflowId: `charge-${deliveryId}`, args: [deliveryId] })
-    await record(deliveryId, "charge requested", namespace)
+    await record({ deliveryId, step: "charge requested", namespace })
   },
   reconcile: async () => {
     const { rows } = await pool.query<{ count: string }>("SELECT count(*) FROM deliveries")
@@ -29,4 +29,4 @@ const activities: DispatchActivities = {
   }
 }
 
-await runWorker(namespace, queues.dispatch, activities)
+await runWorker(namespace, { taskQueue: queues.dispatch, activities })

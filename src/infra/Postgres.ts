@@ -2,7 +2,19 @@ import { PgClient } from "@effect/sql-pg"
 import { Data, type Duration, Effect, Option, Redacted, Schedule, Schema } from "effect"
 import { SqlClient } from "effect/sql"
 import { branchSlug, databaseName, InfraName, type Port, templateDatabaseName, worktreeId } from "../Ids.ts"
-import { cmd, type Env, InfraError, type InfraServer, type InfraSpec, type InfraTools, type Run, toRun, type Worktree } from "../Stack.ts"
+import {
+  cmd,
+  type Env,
+  InfraError,
+  type InfraServer,
+  type InfraSpec,
+  type InfraTools,
+  type Run,
+  type StartRequest,
+  type TenantRequest,
+  toRun,
+  type Worktree
+} from "../Stack.ts"
 import { containerName, dockerContainer, dockerReach, port, publish, readyOrExit } from "./Shared.ts"
 
 export type Database = {
@@ -43,8 +55,19 @@ const dataPath = (image: string) => {
 
 const variantOf = (image: string) => image.toLowerCase().replace(/[^a-z0-9]+/g, "-")
 
-const onDatabase = <A, E>(port: Port, database: string, effect: Effect.Effect<A, E, SqlClient.SqlClient>) =>
-  effect.pipe(Effect.provide(PgClient.layer({ url: Redacted.make(urlFor(port, database)) })))
+type GoldenBuild = {
+  readonly serverPort: Port
+  readonly plan: GoldenPlan
+  readonly worktree: Worktree
+  readonly tools: InfraTools
+}
+
+type NewDatabase = { readonly database: string; readonly template: string | undefined }
+
+const onDatabase =
+  ({ port, database }: { readonly port: Port; readonly database: string }) =>
+  <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>) =>
+    effect.pipe(Effect.provide(PgClient.layer({ url: Redacted.make(urlFor(port, database)) })))
 
 const exists = Effect.fnUntraced(function* (database: string) {
   const sql = yield* SqlClient.SqlClient
@@ -119,8 +142,10 @@ export const docker = (options: Options): InfraSpec => {
     <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       effect.pipe(Effect.mapError((error) => fail(`${label}: ${String(error)}`)))
 
-  const onServer = <A, E>(serverPort: Port, label: string, effect: Effect.Effect<A, E, SqlClient.SqlClient>) =>
-    onDatabase(serverPort, "postgres", effect).pipe(step(label))
+  const onServer =
+    (serverPort: Port, label: string) =>
+    <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>) =>
+      onDatabase({ port: serverPort, database: "postgres" })(effect).pipe(step(label))
 
   const databaseOf = (worktree: Worktree) => options.database?.(worktree) ?? databaseName(worktree.project, worktree.branch)
   const goldenOf = (worktree: Worktree) => templateDatabaseName(worktree.project)
@@ -148,67 +173,62 @@ export const docker = (options: Options): InfraSpec => {
       Snapshot: ({ worktree: branch }) => `as a snapshot of ${snapshotSourceOf(worktree, branch)}`
     })
 
-  const migrateGolden = Effect.fn("Postgres.migrateGolden")(function* (
-    serverPort: Port,
-    golden: string,
-    migrate: Run,
-    worktree: Worktree,
-    tools: InfraTools
-  ) {
-    yield* onServer(
-      serverPort,
-      "create golden",
-      SqlClient.SqlClient.use((sql) => sql`CREATE DATABASE ${sql(golden)}`)
-    )
+  const migrateGolden = Effect.fn("Postgres.migrateGolden")(function* ({ serverPort, worktree, tools }: GoldenBuild, migrate: Run) {
+    const golden = goldenOf(worktree)
+
+    yield* onServer(serverPort, "create golden")(SqlClient.SqlClient.use((sql) => sql`CREATE DATABASE ${sql(golden)}`))
     yield* tools
       .exec({ name: "golden migrate", run: migrate, env: { DATABASE_URL: urlFor(serverPort, golden) }, cwd: worktree.root })
       .pipe(Effect.scoped)
   })
 
-  const snapshotGolden = Effect.fn("Postgres.snapshotGolden")(function* (serverPort: Port, golden: string, source: string) {
+  const snapshotGolden = Effect.fn("Postgres.snapshotGolden")(function* (
+    serverPort: Port,
+    { golden, source }: { readonly golden: string; readonly source: string }
+  ) {
     yield* Effect.annotateCurrentSpan({ "forkyard.db.source": source })
 
-    if (!(yield* onServer(serverPort, "check snapshot source", exists(source))))
+    if (!(yield* onServer(serverPort, "check snapshot source")(exists(source))))
       return yield* fail(`the golden is a snapshot of ${source}, which does not exist yet. Start that worktree first.`)
 
     yield* Effect.acquireUseRelease(
-      onServer(serverPort, `close ${source} for a moment`, closeTo(source)),
+      onServer(serverPort, `close ${source} for a moment`)(closeTo(source)),
       () =>
-        onServer(serverPort, `end sessions on ${source}`, endSessions(source)).pipe(
-          Effect.andThen(onServer(serverPort, `wait for sessions on ${source} to end`, untilNoSessions(source))),
-          Effect.andThen(onServer(serverPort, "snapshot golden", createFrom(golden, source)))
+        onServer(
+          serverPort,
+          `end sessions on ${source}`
+        )(endSessions(source)).pipe(
+          Effect.andThen(onServer(serverPort, `wait for sessions on ${source} to end`)(untilNoSessions(source))),
+          Effect.andThen(onServer(serverPort, "snapshot golden")(createFrom(golden, source)))
         ),
-      () => onServer(serverPort, `reopen ${source}`, openTo(source)).pipe(Effect.orDie)
+      () => onServer(serverPort, `reopen ${source}`)(openTo(source)).pipe(Effect.orDie)
     )
   })
 
   const buildGolden = Effect.fn("Postgres.buildGolden")(
-    function* (serverPort: Port, plan: GoldenPlan, worktree: Worktree, tools: InfraTools) {
+    function* (build: GoldenBuild) {
+      const { serverPort, plan, worktree } = build
       const template = goldenOf(worktree)
       yield* GoldenPlan.$match(plan, {
-        Migrate: ({ run }) => migrateGolden(serverPort, template, run, worktree, tools),
-        Snapshot: ({ worktree: branch }) => snapshotGolden(serverPort, template, snapshotSourceOf(worktree, branch))
+        Migrate: ({ run }) => migrateGolden(build, run),
+        Snapshot: ({ worktree: branch }) => snapshotGolden(serverPort, { golden: template, source: snapshotSourceOf(worktree, branch) })
       })
-      yield* onServer(serverPort, "seal golden", seal(template))
+      yield* onServer(serverPort, "seal golden")(seal(template))
     },
-    (effect, serverPort, plan, worktree) =>
+    (effect, { serverPort, plan, worktree }) =>
       effect.pipe(
-        Effect.onError(() => onServer(serverPort, "drop unfinished golden", dropDatabase(goldenOf(worktree))).pipe(Effect.ignore)),
+        Effect.onError(() => onServer(serverPort, "drop unfinished golden")(dropDatabase(goldenOf(worktree))).pipe(Effect.ignore)),
         Effect.tap(() => Effect.logInfo(`[${name}] built golden ${goldenOf(worktree)} ${howBuilt(plan, worktree)}`))
       )
   )
 
-  const ensureGolden = Effect.fn("Postgres.ensureGolden")(function* (
-    serverPort: Port,
-    plan: GoldenPlan,
-    worktree: Worktree,
-    tools: InfraTools
-  ) {
+  const ensureGolden = Effect.fn("Postgres.ensureGolden")(function* (build: GoldenBuild) {
+    const { serverPort, worktree } = build
     yield* Effect.annotateCurrentSpan({ "db.namespace": goldenOf(worktree), "forkyard.worktree": worktree.id })
 
-    if (yield* onServer(serverPort, "check golden", sealed(goldenOf(worktree)))) return
-    yield* onServer(serverPort, "drop unfinished golden", dropDatabase(goldenOf(worktree)))
-    yield* buildGolden(serverPort, plan, worktree, tools)
+    if (yield* onServer(serverPort, "check golden")(sealed(goldenOf(worktree)))) return
+    yield* onServer(serverPort, "drop unfinished golden")(dropDatabase(goldenOf(worktree)))
+    yield* buildGolden(build)
   })
 
   const templateFor = (worktree: Worktree) => {
@@ -219,18 +239,17 @@ export const docker = (options: Options): InfraSpec => {
     return goldenOf(worktree)
   }
 
-  const createDatabase = Effect.fn("Postgres.createDatabase")(function* (serverPort: Port, database: string, template: string | undefined) {
+  const createDatabase = Effect.fn("Postgres.createDatabase")(function* (serverPort: Port, { database, template }: NewDatabase) {
     yield* Effect.annotateCurrentSpan({ "db.namespace": database, "forkyard.db.template": template ?? "", "forkyard.db.copy": copy })
     yield* onServer(
       serverPort,
-      "create database",
-      template ? createFrom(database, template) : SqlClient.SqlClient.use((sql) => sql`CREATE DATABASE ${sql(database)}`)
-    )
+      "create database"
+    )(template ? createFrom(database, template) : SqlClient.SqlClient.use((sql) => sql`CREATE DATABASE ${sql(database)}`))
   })
 
-  const ensureDatabase = Effect.fnUntraced(function* (serverPort: Port, database: string, template: string | undefined) {
-    if (yield* onServer(serverPort, "check database", exists(database))) return false
-    yield* createDatabase(serverPort, database, template)
+  const ensureDatabase = Effect.fnUntraced(function* (serverPort: Port, wanted: NewDatabase) {
+    if (yield* onServer(serverPort, "check database")(exists(wanted.database))) return false
+    yield* createDatabase(serverPort, wanted)
 
     return true
   })
@@ -257,7 +276,7 @@ export const docker = (options: Options): InfraSpec => {
     )
   })
 
-  const start = Effect.fn("Postgres.start")(function* (instance: string, tools: InfraTools) {
+  const start = Effect.fn("Postgres.start")(function* ({ instance, tools }: StartRequest) {
     if (copy === "clone" && !canClone) return yield* fail(`copy "clone" needs Postgres 18 or newer, and the image is ${image}`)
 
     const container = containerName(name, instance)
@@ -287,16 +306,11 @@ export const docker = (options: Options): InfraSpec => {
       ]
     })
 
-    yield* readyOrExit(
-      name,
-      started,
-      onDatabase(
-        hostPort,
-        "postgres",
-        SqlClient.SqlClient.use((sql) => sql`SELECT 1`)
-      ),
-      "60 seconds"
-    )
+    yield* readyOrExit(started, {
+      infra: name,
+      check: onDatabase({ port: hostPort, database: "postgres" })(SqlClient.SqlClient.use((sql) => sql`SELECT 1`)),
+      within: "60 seconds"
+    })
 
     if (copy === "clone") yield* warnIfClonesCopy(container, tools)
 
@@ -305,15 +319,15 @@ export const docker = (options: Options): InfraSpec => {
 
   const serverPortOf = (server: InfraServer) => (server.port ? Effect.succeed(server.port) : Effect.fail(fail("server has no port")))
 
-  const tenant = Effect.fn("Postgres.tenant")(function* (server: InfraServer, worktree: Worktree, tools: InfraTools) {
+  const tenant = Effect.fn("Postgres.tenant")(function* ({ server, worktree, tools }: TenantRequest) {
     const serverPort = yield* serverPortOf(server)
     const database = databaseOf(worktree)
     const template = templateFor(worktree)
     yield* Effect.annotateCurrentSpan({ "db.system.name": "postgresql", "db.namespace": database, "forkyard.worktree": worktree.id })
 
-    if (template && golden) yield* server.exclusive(ensureGolden(serverPort, golden, worktree, tools))
+    if (template && golden) yield* server.exclusive(ensureGolden({ serverPort, plan: golden, worktree, tools }))
 
-    const created = yield* server.exclusive(ensureDatabase(serverPort, database, template))
+    const created = yield* server.exclusive(ensureDatabase(serverPort, { database, template }))
     yield* Effect.annotateCurrentSpan({ "forkyard.db.created": created })
 
     const url = urlFor(serverPort, database)
@@ -321,41 +335,45 @@ export const docker = (options: Options): InfraSpec => {
     return options.env?.({ url, database, host: dockerReach, port: serverPort }) ?? { DATABASE_URL: url }
   })
 
-  const refreshGolden = Effect.fn("Postgres.refreshGolden")(function* (server: InfraServer, worktree: Worktree, tools: InfraTools) {
+  const refreshGolden = Effect.fn("Postgres.refreshGolden")(function* ({ server, worktree, tools }: TenantRequest) {
     if (!golden) return yield* fail("this Postgres has no golden configured")
     const serverPort = yield* serverPortOf(server)
     yield* server.exclusive(
-      onServer(serverPort, "drop old golden", dropTemplate(goldenOf(worktree))).pipe(
-        Effect.andThen(buildGolden(serverPort, golden, worktree, tools))
-      )
+      onServer(
+        serverPort,
+        "drop old golden"
+      )(dropTemplate(goldenOf(worktree))).pipe(Effect.andThen(buildGolden({ serverPort, plan: golden, worktree, tools })))
     )
 
     return `rebuilt ${goldenOf(worktree)}; new worktrees and reset databases start from it`
   })
 
-  const resetDatabase = Effect.fn("Postgres.resetDatabase")(function* (server: InfraServer, worktree: Worktree, tools: InfraTools) {
+  const resetDatabase = Effect.fn("Postgres.resetDatabase")(function* ({ server, worktree, tools }: TenantRequest) {
     const serverPort = yield* serverPortOf(server)
     const database = databaseOf(worktree)
     const template = templateFor(worktree)
 
     if (isSnapshotSource(worktree, golden)) return yield* fail(`${database} is the snapshot source; it is never reset`)
 
-    if (template && golden) yield* server.exclusive(ensureGolden(serverPort, golden, worktree, tools))
+    if (template && golden) yield* server.exclusive(ensureGolden({ serverPort, plan: golden, worktree, tools }))
     yield* server.exclusive(
-      onServer(serverPort, "drop database", dropDatabase(database)).pipe(Effect.andThen(createDatabase(serverPort, database, template)))
+      onServer(serverPort, "drop database")(dropDatabase(database)).pipe(Effect.andThen(createDatabase(serverPort, { database, template })))
     )
 
     return `recreated ${database}${template ? ` from ${template}` : ""}; restart services that keep connections open`
   })
 
-  const forget = Effect.fn("Postgres.forget")(function* (server: InfraServer, tenant: Worktree) {
+  const forget = Effect.fn("Postgres.forget")(function* ({ server, worktree: tenant }: TenantRequest) {
     if (isSnapshotSource(tenant, golden)) return false
     const serverPort = yield* serverPortOf(server)
     const database = databaseOf(tenant)
 
-    if ((yield* onServer(serverPort, "count connections", connectionsTo(database))) > 0) return false
+    if ((yield* onServer(serverPort, "count connections")(connectionsTo(database))) > 0) return false
 
-    return yield* onServer(serverPort, "drop unused database", dropIfUnused(database)).pipe(
+    return yield* onServer(
+      serverPort,
+      "drop unused database"
+    )(dropIfUnused(database)).pipe(
       Effect.as(true),
       Effect.catch(() => Effect.succeed(false))
     )

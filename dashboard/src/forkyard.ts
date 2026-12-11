@@ -49,15 +49,11 @@ export const runLogAtom = Atom.family((runId: RunId) =>
 
 type RunsKey = { readonly owner: ProcessOwner; readonly service: string; readonly version: string }
 
-export const runsKey = (owner: ProcessOwner, service: string, version: string): RunsKey => ({ owner, service, version })
-
 export const runsAtom = Atom.family(({ owner, service }: RunsKey) =>
   Forkyard.runtime.atom(Effect.flatMap(client, (forkyard) => forkyard("Runs", { owner, service })))
 )
 
 type EnvKey = { readonly id: WorktreeId; readonly service: ServiceName; readonly version: string }
-
-export const envKey = (id: WorktreeId, service: ServiceName, version: string): EnvKey => ({ id, service, version })
 
 export const envAtom = Atom.family(({ id, service }: EnvKey) =>
   Forkyard.runtime.atom(Effect.flatMap(client, (forkyard) => forkyard("Env", { id, service })))

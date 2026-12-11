@@ -50,7 +50,10 @@ const VarlockOutput = Schema.Struct({
   config: Schema.Record(Schema.String, Schema.Struct({ value: Schema.optional(Schema.Unknown), isSensitive: Schema.Boolean }))
 })
 
-const varlockCommand = Effect.fnUntraced(function* (context: EnvLoadContext, root: string, run: Command | undefined) {
+const varlockCommand = Effect.fnUntraced(function* (
+  context: EnvLoadContext,
+  { root, run }: { readonly root: string; readonly run: Command | undefined }
+) {
   if (run) return run
 
   const projectVarlock = `${root}/node_modules/.bin/varlock`
@@ -63,7 +66,7 @@ export const varlock = (options: { readonly run?: Command; readonly path?: strin
   label: options.schema ? `varlock ${options.schema}` : "varlock",
   load: Effect.fn("EnvSource.varlock")(function* (context: EnvLoadContext) {
     const root = options.path ? `${context.root}/${options.path}` : context.root
-    const run = yield* varlockCommand(context, root, options.run)
+    const run = yield* varlockCommand(context, { root, run: options.run })
     const entry = options.schema ? ["--path", `${context.root}/${options.schema}`] : []
     const json = yield* context.exec({ command: run.command, args: [...run.args, "load", ...entry, "--format", "json-full"] }, root)
 

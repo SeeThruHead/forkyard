@@ -15,7 +15,10 @@ const execute = async (query: string) => {
   return { data: Object.fromEntries(fields.map((field, index) => [field, values[index]])) }
 }
 
-serve("graph", Number(process.env.PORT ?? 4100), {
-  "GET /health": async () => ok({ ok: true }),
-  "POST /graphql": async (request) => ok(await execute(String((await readJson(request)).query ?? "")))
-})
+serve(
+  { name: "graph", port: Number(process.env.PORT ?? 4100) },
+  {
+    "GET /health": async () => ok({ ok: true }),
+    "POST /graphql": async (request) => ok(await execute(String((await readJson(request)).query ?? "")))
+  }
+)

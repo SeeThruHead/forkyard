@@ -91,14 +91,16 @@ const telemetryTarget = (config: Settings): TelemetryTarget | undefined =>
     onSome: (url) => ({ url, headers: parseHeaders(config.otlpHeaders) })
   })
 
-const optionsFor = (
-  home: string,
-  path: Path.Path,
-  os: Os["Service"],
-  config: Settings,
-  hostsFile: string | undefined,
-  httpPort: Port
-): Daemon.DaemonOptions => ({
+type DaemonSetup = {
+  readonly home: string
+  readonly path: Path.Path
+  readonly os: Os["Service"]
+  readonly config: Settings
+  readonly hostsFile: string | undefined
+  readonly httpPort: Port
+}
+
+const optionsFor = ({ home, path, os, config, hostsFile, httpPort }: DaemonSetup): Daemon.DaemonOptions => ({
   hostsFile,
   socket: os.ipcPath(home),
   stateFile: path.join(home, "forkyard.sqlite"),
@@ -126,9 +128,9 @@ export const runDaemon = Effect.fn("runDaemon")(function* (home: string) {
   const upgrade = Upgrade.layer({ supervised: config.supervised })
   const httpPort = yield* Option.match(config.httpPort, { onNone: () => allocatePort, onSome: (port) => Effect.succeed(Port.make(port)) })
 
-  const daemon = Daemon.layer(optionsFor(home, path, yield* Os, config, yield* chooseHostsFile(config.hostsFile), httpPort)).pipe(
-    Layer.provideMerge(upgrade)
-  )
+  const daemon = Daemon.layer(
+    optionsFor({ home, path, os: yield* Os, config, hostsFile: yield* chooseHostsFile(config.hostsFile), httpPort })
+  ).pipe(Layer.provideMerge(upgrade))
 
   yield* Effect.scoped(
     Layer.build(daemon).pipe(

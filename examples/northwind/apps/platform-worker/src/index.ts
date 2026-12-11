@@ -7,8 +7,15 @@ import { activities } from "./activities.ts"
 
 const workflowsPath = fileURLToPath(new URL("./workflows.ts", import.meta.url))
 
-const workerFor = async (address: string, namespace: string, taskQueue: string) =>
-  Worker.create({ connection: await NativeConnection.connect({ address }), namespace, taskQueue, workflowsPath, activities })
+const workerFor = async ({
+  address,
+  namespace,
+  taskQueue
+}: {
+  readonly address: string
+  readonly namespace: string
+  readonly taskQueue: string
+}) => Worker.create({ connection: await NativeConnection.connect({ address }), namespace, taskQueue, workflowsPath, activities })
 
 const scheduleDigest = async () => {
   const client = new Client({
@@ -28,9 +35,9 @@ const scheduleDigest = async () => {
 }
 
 const workers = await Promise.all([
-  workerFor(ENV.TEMPORAL_PLATFORM_ADDRESS, ENV.TEMPORAL_PLATFORM_NAMESPACE, "platform"),
-  workerFor(ENV.TEMPORAL_CRONS_ADDRESS, ENV.TEMPORAL_CRONS_NAMESPACE, "crons"),
-  workerFor(ENV.TEMPORAL_BULK_ADDRESS, ENV.TEMPORAL_BULK_NAMESPACE, "bulk-actions")
+  workerFor({ address: ENV.TEMPORAL_PLATFORM_ADDRESS, namespace: ENV.TEMPORAL_PLATFORM_NAMESPACE, taskQueue: "platform" }),
+  workerFor({ address: ENV.TEMPORAL_CRONS_ADDRESS, namespace: ENV.TEMPORAL_CRONS_NAMESPACE, taskQueue: "crons" }),
+  workerFor({ address: ENV.TEMPORAL_BULK_ADDRESS, namespace: ENV.TEMPORAL_BULK_NAMESPACE, taskQueue: "bulk-actions" })
 ])
 
 await scheduleDigest()

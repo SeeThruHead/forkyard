@@ -1,4 +1,4 @@
-import { pool, post, who } from "@northwind/kit"
+import { pool, postWithHeaders, who } from "@northwind/kit"
 
 export type PlatformActivities = {
   readonly reserveStock: (orderId: number) => Promise<void>
@@ -18,11 +18,10 @@ export const activities: PlatformActivities = {
     await record(orderId, "stock reserved (platform namespace)")
   },
   requestCharge: async (orderId) => {
-    await post(
-      `${process.env.BILLING_API_URL}/internal/charges`,
-      { orderId },
-      { "x-internal-secret": process.env.BILLING_INTERNAL_HTTP_SHARED_SECRET ?? "" }
-    )
+    await postWithHeaders(`${process.env.BILLING_API_URL}/internal/charges`, {
+      body: { orderId },
+      headers: { "x-internal-secret": process.env.BILLING_INTERNAL_HTTP_SHARED_SECRET ?? "" }
+    })
     await record(orderId, "charge requested from billing")
   },
   writeDigest: async () => {

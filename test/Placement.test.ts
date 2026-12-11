@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest"
 import { InfraName, ServiceName } from "../src/Ids.ts"
-import { demandedNames, localNames } from "../src/Placement.ts"
+import { demandedNames, ownedNames } from "../src/Placement.ts"
 import { Exposure, Lifecycle, Node, Readiness, type ServiceNode } from "../src/Stack.ts"
 
 type Shape = {
@@ -42,9 +42,10 @@ const shop = [
   node("handlers", { after: ["install"], uses: ["postgres"], consumes: ["nats"] })
 ]
 
-const common = new Set(["telemetry"])
+const sharedAcrossWorktrees = new Set(["telemetry"])
 
-const place = (...changed: ReadonlyArray<string>) => [...localNames(shop, new Set(changed), common)].sort()
+const place = (...changed: ReadonlyArray<string>) =>
+  [...ownedNames({ services: shop, pinned: new Set(changed), sharedAcrossWorktrees })].sort()
 
 describe("placement", () => {
   it("a frontend change runs only the frontend and the tasks that prepare its folder", () => {
@@ -86,7 +87,7 @@ describe("placement", () => {
 
   it("infra every worktree uses as-is, like telemetry, never decides where something runs", () => {
     expect(place("telemetry")).toEqual([])
-    expect([...localNames(shop, new Set(["telemetry"]))]).toContain("api")
+    expect([...ownedNames({ services: shop, pinned: new Set(["telemetry"]) })]).toContain("api")
   })
 
   it("starting a service starts what it waits on, and nothing else", () => {

@@ -4,6 +4,7 @@ import { ownerOfWorktree, type Port, type ServiceName, type WorktreeId } from ".
 import * as Metrics from "./Metrics.ts"
 import type { EnvVar } from "./Model.ts"
 import { Proc } from "./Proc.ts"
+import type { Target } from "./ServiceNodes.ts"
 import { type Env, mergeEnvs, type ServiceNode, type Worktree } from "./Stack.ts"
 
 export type Owned = { readonly value: string; readonly source: string }
@@ -34,7 +35,7 @@ const keyOf = (id: WorktreeId, service: ServiceName) => `${id}/${service}`
 export const owned = (source: string, env: Env): OwnedEnv =>
   Object.fromEntries(Object.entries(env).map(([key, value]) => [key, { value, source }]))
 
-const repoBins = (worktree: Worktree, cwd: string, basePath: string) =>
+const repoBins = (worktree: Worktree, { cwd, basePath }: { readonly cwd: string; readonly basePath: string }) =>
   [`${worktree.root}/${cwd}/node_modules/.bin`, `${worktree.root}/node_modules/.bin`, basePath]
     .filter((entry) => entry.length > 0)
     .join(":")
@@ -44,24 +45,18 @@ export type DaemonContext = { readonly otlpUrl: string | undefined; readonly otl
 const telemetrySource = "forkyard:otel"
 
 export const daemonEnv = (
-  worktree: Worktree,
-  service: { readonly name: ServiceName; readonly cwd: string },
-  port: Port | undefined,
+  { worktree, service, port }: { readonly worktree: Worktree; readonly service: ServiceNode; readonly port: Port | undefined },
   { basePath }: DaemonContext
 ): OwnedEnv =>
   owned("forkyard", {
-    PATH: repoBins(worktree, service.cwd, basePath),
+    PATH: repoBins(worktree, { cwd: service.cwd, basePath }),
     FORKYARD_WORKTREE: worktree.id,
     FORKYARD_BRANCH: worktree.branch,
     FORKYARD_SERVICE: service.name,
     ...(port ? { PORT: String(port) } : {})
   })
 
-export const telemetryDefaults = (
-  worktree: Worktree,
-  service: { readonly name: ServiceName },
-  { otlpUrl, otlpHeaders }: DaemonContext
-): OwnedEnv => {
+export const telemetryDefaults = ({ worktree, service }: Target, { otlpUrl, otlpHeaders }: DaemonContext): OwnedEnv => {
   if (!otlpUrl) return {}
 
   return owned(telemetrySource, {
@@ -80,7 +75,9 @@ const winningOwned = (mine: Owned | undefined, fromSource: Sourced | undefined) 
   return mine
 }
 
-export const mergeEnv = (sourced: SourcedEnv, pristine: SourcedEnv, ownedEnv: OwnedEnv): ReadonlyArray<EnvVar> =>
+export type EnvLayers = { readonly sourced: SourcedEnv; readonly pristine: SourcedEnv; readonly ownedEnv: OwnedEnv }
+
+export const mergeEnv = ({ sourced, pristine, ownedEnv }: EnvLayers): ReadonlyArray<EnvVar> =>
   [...new Set([...Object.keys(sourced), ...Object.keys(ownedEnv)])].sort().map((key) => {
     const fromSource = sourced[key]
     const mine = winningOwned(ownedEnv[key], fromSource)
@@ -111,7 +108,7 @@ const labelled =
 export class EnvResolver extends Context.Service<
   EnvResolver,
   {
-    readonly resolve: (worktree: Worktree, service: ServiceNode, ownedEnv: OwnedEnv) => Effect.Effect<Env, EnvError>
+    readonly resolve: (target: Target, ownedEnv: OwnedEnv) => Effect.Effect<Env, EnvError>
     readonly report: (id: WorktreeId, service: ServiceName) => Effect.Effect<ReadonlyArray<EnvVar> | undefined>
     readonly forget: (id: WorktreeId) => Effect.Effect<void>
   }
@@ -131,7 +128,7 @@ export class EnvResolver extends Context.Service<
           Effect.mapError((error) => new EnvError({ source: path, message: error.message }))
         )
 
-      const loadContext = (worktree: Worktree, service: ServiceNode, ownedEnv: OwnedEnv): EnvLoadContext => {
+      const loadContext = ({ worktree, service }: Target, ownedEnv: OwnedEnv): EnvLoadContext => {
         const overrides: Env = Object.fromEntries(
           Array.filterMap(Object.entries(ownedEnv), ([key, entry]) =>
             visibleToSources(key) ? Result.succeed([key, entry.value] as const) : Result.failVoid
@@ -154,20 +151,20 @@ export class EnvResolver extends Context.Service<
             Effect.withSpan("EnvSource.load", { attributes: { "forkyard.env.source": source.label, "forkyard.service": service.name } })
           )
 
-      const loadSources = Effect.fn("Env.loadSources")(function* (worktree: Worktree, service: ServiceNode, ownedEnv: OwnedEnv) {
-        const context = loadContext(worktree, service, ownedEnv)
-        const loaded = yield* Effect.forEach(service.envFrom, loadSource(context, service))
+      const loadSources = Effect.fn("Env.loadSources")(function* (target: Target, ownedEnv: OwnedEnv) {
+        const context = loadContext(target, ownedEnv)
+        const loaded = yield* Effect.forEach(target.service.envFrom, loadSource(context, target.service))
 
         return merged(loaded)
       }, Effect.scoped)
 
-      const pristine = Effect.fn("Env.pristine")(function* (worktree: Worktree, service: ServiceNode) {
-        const key = keyOf(worktree.id, service.name)
+      const pristine = Effect.fn("Env.pristine")(function* (target: Target) {
+        const key = keyOf(target.worktree.id, target.service.name)
         const cached = (yield* Ref.get(pristineCache))[key]
 
         if (cached) return cached
 
-        const loaded = yield* loadSources(worktree, service, {})
+        const loaded = yield* loadSources(target, {})
         yield* Ref.update(pristineCache, (all) => ({ ...all, [key]: loaded }))
 
         return loaded
@@ -180,20 +177,21 @@ export class EnvResolver extends Context.Service<
           )
         )
 
-      const record = (worktree: Worktree, service: ServiceNode, vars: ReadonlyArray<EnvVar>) =>
+      const record = ({ worktree, service }: Target, vars: ReadonlyArray<EnvVar>) =>
         Ref.update(reports, (all) => ({ ...all, [keyOf(worktree.id, service.name)]: shown(vars) }))
 
-      const reportWithOriginals = (worktree: Worktree, service: ServiceNode, ownedEnv: OwnedEnv, sourced: SourcedEnv) =>
-        pristine(worktree, service).pipe(Effect.flatMap((before) => record(worktree, service, mergeEnv(sourced, before, ownedEnv))))
+      const reportWithOriginals = (target: Target, { ownedEnv, sourced }: { readonly ownedEnv: OwnedEnv; readonly sourced: SourcedEnv }) =>
+        pristine(target).pipe(Effect.flatMap((before) => record(target, mergeEnv({ sourced, pristine: before, ownedEnv }))))
 
-      const resolve = Effect.fn("Env.resolve")(function* (worktree: Worktree, service: ServiceNode, ownedEnv: OwnedEnv) {
+      const resolve = Effect.fn("Env.resolve")(function* (target: Target, ownedEnv: OwnedEnv) {
+        const { worktree, service } = target
         yield* Effect.annotateCurrentSpan({ "forkyard.worktree": worktree.id, "forkyard.service": service.name })
         const began = yield* Clock.currentTimeMillis
 
-        const sourced = yield* loadSources(worktree, service, ownedEnv)
-        const vars = mergeEnv(sourced, {}, ownedEnv)
-        yield* record(worktree, service, vars)
-        yield* FiberSet.run(background, reportWithOriginals(worktree, service, ownedEnv, sourced))
+        const sourced = yield* loadSources(target, ownedEnv)
+        const vars = mergeEnv({ sourced, pristine: {}, ownedEnv })
+        yield* record(target, vars)
+        yield* FiberSet.run(background, reportWithOriginals(target, { ownedEnv, sourced }))
 
         yield* recordTiming(service, began)
 

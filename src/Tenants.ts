@@ -25,7 +25,11 @@ const TenantRow = Schema.Struct({
 
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(TenantRow))
 
-const liveKey = (infra: InfraName, instance: string, tenant: string) => `${infra}|${instance}|${tenant}`
+export type TenantPool = { readonly infra: InfraName; readonly instance: string }
+
+const poolPrefix = ({ infra, instance }: TenantPool) => `${infra}|${instance}|`
+
+const liveKey = (pool: TenantPool, tenant: string) => `${poolPrefix(pool)}${tenant}`
 
 const adjust = (key: string, by: number) => (live: Readonly<Record<string, number>>) => {
   const count = (live[key] ?? 0) + by
@@ -35,12 +39,20 @@ const adjust = (key: string, by: number) => (live: Readonly<Record<string, numbe
   return Object.fromEntries(Object.entries(live).filter(([other]) => other !== key))
 }
 
+const tenantsIn = (pool: TenantPool, live: Readonly<Record<string, number>>) => {
+  const prefix = poolPrefix(pool)
+
+  return new Set(
+    Array.filterMap(Object.keys(live), (key) => (key.startsWith(prefix) ? Result.succeed(key.slice(prefix.length)) : Result.failVoid))
+  )
+}
+
 export class Tenants extends Context.Service<
   Tenants,
   {
-    readonly use: (infra: InfraName, instance: string, tenant: Worktree) => Effect.Effect<void, never, Scope.Scope>
-    readonly unused: (infra: InfraName, instance: string, graceMillis: number) => Effect.Effect<ReadonlyArray<Worktree>>
-    readonly forget: (infra: InfraName, instance: string, tenant: string) => Effect.Effect<void>
+    readonly use: (pool: TenantPool, tenant: Worktree) => Effect.Effect<void, never, Scope.Scope>
+    readonly unused: (pool: TenantPool, graceMillis: number) => Effect.Effect<ReadonlyArray<Worktree>>
+    readonly forget: (pool: TenantPool, tenant: string) => Effect.Effect<void>
   }
 >()("forkyard/Tenants") {
   static readonly layer = Layer.effect(
@@ -49,7 +61,7 @@ export class Tenants extends Context.Service<
       const sql = yield* SqlClient.SqlClient
       const live = yield* Ref.make<Readonly<Record<string, number>>>({})
 
-      const stamp = (infra: InfraName, instance: string, tenant: Worktree) =>
+      const stamp = ({ infra, instance }: TenantPool, tenant: Worktree) =>
         Clock.currentTimeMillis.pipe(
           Effect.flatMap(
             (now) =>
@@ -61,46 +73,34 @@ export class Tenants extends Context.Service<
           Effect.asVoid
         )
 
-      const use = (infra: InfraName, instance: string, tenant: Worktree) => {
-        const key = liveKey(infra, instance, tenant.id)
+      const use = (pool: TenantPool, tenant: Worktree) => {
+        const key = liveKey(pool, tenant.id)
 
-        return Effect.acquireRelease(Ref.update(live, adjust(key, 1)).pipe(Effect.andThen(stamp(infra, instance, tenant))), () =>
-          Ref.update(live, adjust(key, -1)).pipe(Effect.andThen(stamp(infra, instance, tenant)))
+        return Effect.acquireRelease(Ref.update(live, adjust(key, 1)).pipe(Effect.andThen(stamp(pool, tenant))), () =>
+          Ref.update(live, adjust(key, -1)).pipe(Effect.andThen(stamp(pool, tenant)))
         )
       }
 
-      const rowsOf = (infra: InfraName, instance: string) =>
+      const rowsOf = ({ infra, instance }: TenantPool) =>
         sql`SELECT tenant, worktree, root, last_used FROM infra_tenants WHERE infra = ${infra} AND instance = ${instance}`.pipe(
           Effect.flatMap(decodeRows),
           Effect.orDie
         )
 
-      const liveTenants = (infra: InfraName, instance: string) =>
-        Ref.get(live).pipe(
-          Effect.map(
-            (all) =>
-              new Set(
-                Array.filterMap(Object.keys(all), (key) =>
-                  key.startsWith(liveKey(infra, instance, ""))
-                    ? Result.succeed(key.slice(liveKey(infra, instance, "").length))
-                    : Result.failVoid
-                )
-              )
-          )
-        )
+      const liveTenants = (pool: TenantPool) => Ref.get(live).pipe(Effect.map((all) => tenantsIn(pool, all)))
 
-      const unused = Effect.fn("Tenants.unused")(function* (infra: InfraName, instance: string, graceMillis: number) {
-        const rows = yield* rowsOf(infra, instance)
+      const unused = Effect.fn("Tenants.unused")(function* (pool: TenantPool, graceMillis: number) {
+        const rows = yield* rowsOf(pool)
         const usages = rows.map((row) => ({ tenant: row.tenant, root: row.root, lastUsed: row.last_used }))
         const now = yield* Clock.currentTimeMillis
-        const doomed = reapable(usages, yield* liveTenants(infra, instance), now, graceMillis)
+        const doomed = reapable({ usages, live: yield* liveTenants(pool), now, graceMillis })
 
         return yield* Effect.forEach(doomed, (tenant) =>
           decodeWorktree(rows.find((row) => row.tenant === tenant)?.worktree ?? "").pipe(Effect.orDie)
         )
       })
 
-      const forget = (infra: InfraName, instance: string, tenant: string) =>
+      const forget = ({ infra, instance }: TenantPool, tenant: string) =>
         sql`DELETE FROM infra_tenants WHERE infra = ${infra} AND instance = ${instance} AND tenant = ${tenant}`.pipe(
           Effect.orDie,
           Effect.asVoid

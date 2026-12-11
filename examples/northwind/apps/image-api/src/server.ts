@@ -8,11 +8,14 @@ const avatar = (text: string) =>
 
 await fetch(`${store}/banner.svg`, { method: "PUT", body: avatar(`image-api on ${branch}`) })
 
-serve("image-api", Number(process.env.PORT ?? 4401), {
-  "GET /health": async () => ok({ ok: true }),
-  "GET /images/:name": async (_request, params) => {
-    const response = await fetch(`${store}/${params.name}`)
+serve(
+  { name: "image-api", port: Number(process.env.PORT ?? 4401) },
+  {
+    "GET /health": async () => ok({ ok: true }),
+    "GET /images/:name": async (_request, { params }) => {
+      const response = await fetch(`${store}/${params.name}`)
 
-    return { status: response.status, headers: { "content-type": "image/svg+xml" }, body: await response.text() }
+      return { status: response.status, headers: { "content-type": "image/svg+xml" }, body: await response.text() }
+    }
   }
-})
+)

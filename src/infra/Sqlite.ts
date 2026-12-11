@@ -1,6 +1,6 @@
 import { Effect } from "effect"
 import { InfraName } from "../Ids.ts"
-import { cmd, type Env, type InfraServer, type InfraSpec, type InfraTools, type Worktree } from "../Stack.ts"
+import { cmd, type Env, type InfraSpec, type TenantRequest } from "../Stack.ts"
 
 type Options = {
   readonly name?: string
@@ -11,7 +11,7 @@ type Options = {
 export const file = (options: Options = {}): InfraSpec => {
   const name = InfraName.make(options.name ?? "sqlite")
 
-  const tenant = Effect.fn("Sqlite.tenant")(function* (_server: InfraServer, worktree: Worktree, tools: InfraTools) {
+  const tenant = Effect.fn("Sqlite.tenant")(function* ({ worktree, tools }: TenantRequest) {
     const dir = `${worktree.root}/.forkyard`
     yield* tools.exec({ name: "mkdir", run: cmd("mkdir", "-p", dir), env: {}, cwd: "/" }).pipe(Effect.scoped)
     const path = `${dir}/${options.file ?? `${name}.sqlite`}`

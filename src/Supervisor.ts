@@ -5,7 +5,7 @@ import type { ServiceName, WorktreeId } from "./Ids.ts"
 import { type InfraRequest, makeInfraHolding } from "./InfraHolding.ts"
 import type { InputsTarget } from "./Inputs.ts"
 import { Pins } from "./Pins.ts"
-import { localNames } from "./Placement.ts"
+import { ownedNames } from "./Placement.ts"
 import { plan } from "./Plan.ts"
 import { makeQuietSleep } from "./QuietSleep.ts"
 import { isLongRunning, type Target, worktreeAttributes } from "./ServiceNodes.ts"
@@ -99,7 +99,7 @@ export class Supervisor extends Context.Service<
             names,
             (name) =>
               pins
-                .pin(worktree.id, name, "own")
+                .pin({ id: worktree.id, kind: "own" }, name)
                 .pipe(Effect.andThen(Effect.logInfo(`${worktree.id}: ${name} changed here, so it runs here`))),
             { discard: true }
           )
@@ -130,10 +130,10 @@ export class Supervisor extends Context.Service<
         })
 
         const followPins = (worktree: Worktree, { layout, placement }: Scene) =>
-          Stream.zipLatest(pins.changes(worktree.id, "own"), pins.changes(worktree.id, "start")).pipe(
+          Stream.zipLatest(pins.changes({ id: worktree.id, kind: "own" }), pins.changes({ id: worktree.id, kind: "start" })).pipe(
             Stream.runForEach(([own, started]) =>
               placement
-                .placeOwned(localNames(layout.services, own, layout.sharedAcrossWorktrees))
+                .placeOwned(ownedNames({ services: layout.services, pinned: own, sharedAcrossWorktrees: layout.sharedAcrossWorktrees }))
                 .pipe(Effect.andThen(placement.demand(rootsOf(layout.services, { own, started }))))
             ),
             Effect.forkScoped
@@ -309,10 +309,10 @@ export class Supervisor extends Context.Service<
         return Supervisor.of({
           run: (stack, worktree) => runStack({ stack, worktree, mode: "worktree" }),
           restart: (id, service) => runner.requestRestart(restartKey(id, service)),
-          own: (id, service) => pins.pin(id, service, "own"),
-          share: (id, service) => pins.unpin(id, service, "own"),
-          start: (id, service) => pins.pin(id, service, "start"),
-          stop: (id, service) => pins.unpin(id, service, "start"),
+          own: (id, service) => pins.pin({ id, kind: "own" }, service),
+          share: (id, service) => pins.unpin({ id, kind: "own" }, service),
+          start: (id, service) => pins.pin({ id, kind: "start" }, service),
+          stop: (id, service) => pins.unpin({ id, kind: "start" }, service),
           updateShared,
           infraAction: infraHolding.act
         })

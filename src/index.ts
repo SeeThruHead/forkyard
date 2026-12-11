@@ -18,4 +18,4 @@ export * as Temporal from "./infra/Temporal.ts"
 
 export { bun, cmd, Infra, logLine, make, node, profile, Service, serviceRef, shell, tsNode, url, watch } from "./Stack.ts"
 
-export type { InfraSpec, Run, Stack, Worktree } from "./Stack.ts"
+export type { InfraSpec, Run, Stack, StartRequest, TenantRequest, Worktree } from "./Stack.ts"

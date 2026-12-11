@@ -9,7 +9,9 @@ const address = process.env.TEMPORAL_ADDRESS ?? "localhost:7233"
 
 export const handledBy = `${process.env.FORKYARD_SERVICE ?? "worker"} pid ${process.pid} on ${process.env.FORKYARD_BRANCH ?? "local"}`
 
-export const record = async (deliveryId: number, step: string, namespace: string) => {
+export type DeliveryStep = { readonly deliveryId: number; readonly step: string; readonly namespace: string }
+
+export const record = async ({ deliveryId, step, namespace }: DeliveryStep) => {
   await pool.query("INSERT INTO delivery_events (delivery_id, step, namespace, handled_by) VALUES ($1, $2, $3, $4)", [
     deliveryId,
     step,
@@ -20,7 +22,10 @@ export const record = async (deliveryId: number, step: string, namespace: string
 
 export const clientFor = async (namespace: string) => new Client({ connection: await Connection.connect({ address }), namespace })
 
-export const runWorker = async (namespace: string, taskQueue: string, activities: object) => {
+export const runWorker = async (
+  namespace: string,
+  { taskQueue, activities }: { readonly taskQueue: string; readonly activities: object }
+) => {
   const connection = await NativeConnection.connect({ address })
   const workflowsPath = fileURLToPath(import.meta.resolve("@dispatch/workflows/workflows"))
   const worker = await Worker.create({ connection, namespace, taskQueue, activities, workflowsPath })

@@ -20,7 +20,7 @@ const deliveriesSql = `
   GROUP BY d.id, c.name
   ORDER BY d.id DESC`
 
-const json = (response: ServerResponse, status: number, body: unknown) => {
+const json = (response: ServerResponse, { status, body }: { readonly status: number; readonly body: unknown }) => {
   response.writeHead(status, { "content-type": "application/json" })
   response.end(JSON.stringify(body))
 }
@@ -59,17 +59,17 @@ const createDelivery = async (request: IncomingMessage) => {
 }
 
 const routes: Record<string, (request: IncomingMessage, response: ServerResponse) => Promise<void>> = {
-  "GET /health": async (_request, response) => json(response, 200, { ok: true }),
-  "GET /info": async (_request, response) => json(response, 200, await info()),
-  "GET /deliveries": async (_request, response) => json(response, 200, (await pool.query(deliveriesSql)).rows),
-  "POST /deliveries": async (request, response) => json(response, 201, await createDelivery(request))
+  "GET /health": async (_request, response) => json(response, { status: 200, body: { ok: true } }),
+  "GET /info": async (_request, response) => json(response, { status: 200, body: await info() }),
+  "GET /deliveries": async (_request, response) => json(response, { status: 200, body: (await pool.query(deliveriesSql)).rows }),
+  "POST /deliveries": async (request, response) => json(response, { status: 201, body: await createDelivery(request) })
 }
 
 const handle = async (request: IncomingMessage, response: ServerResponse) => {
   const route = routes[`${request.method} ${new URL(request.url ?? "/", "http://x").pathname}`]
 
-  if (!route) return json(response, 404, { error: "not found" })
-  await route(request, response).catch((error: Error) => json(response, 500, { error: error.message }))
+  if (!route) return json(response, { status: 404, body: { error: "not found" } })
+  await route(request, response).catch((error: Error) => json(response, { status: 500, body: { error: error.message } }))
 }
 
 createServer((request, response) => void handle(request, response)).listen(Number(process.env.PORT ?? 4100), "127.0.0.1", () =>

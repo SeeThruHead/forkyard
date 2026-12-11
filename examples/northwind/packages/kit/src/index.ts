@@ -3,7 +3,9 @@ import pg from "pg"
 
 export type Reply = { readonly status?: number; readonly headers?: Readonly<Record<string, string>>; readonly body: unknown }
 
-export type Handler = (request: IncomingMessage, params: Readonly<Record<string, string>>, url: URL) => Promise<Reply>
+export type Matched = { readonly params: Readonly<Record<string, string>>; readonly url: URL }
+
+export type Handler = (request: IncomingMessage, matched: Matched) => Promise<Reply>
 
 export const branch = process.env.FORKYARD_BRANCH ?? "local"
 
@@ -67,7 +69,7 @@ const send = (response: ServerResponse, reply: Reply) => {
   response.end(raw ? reply.body : JSON.stringify(reply.body))
 }
 
-export const serve = (name: string, port: number, routes: Readonly<Record<string, Handler>>) => {
+export const serve = ({ name, port }: { readonly name: string; readonly port: number }, routes: Readonly<Record<string, Handler>>) => {
   const table = Object.entries(routes).map(([pattern, handler]) => ({ ...compile(pattern), handler }))
 
   const handle = async (request: IncomingMessage, response: ServerResponse) => {
@@ -80,7 +82,7 @@ export const serve = (name: string, port: number, routes: Readonly<Record<string
     if (!route) return send(response, { status: 404, body: { error: `no route for ${request.method} ${url.pathname}` } })
     const values = (route.regex.exec(url.pathname) ?? []).slice(1)
     const params = Object.fromEntries(route.names.map((key, index) => [key, decodeURIComponent(values[index] ?? "")]))
-    const reply = await route.handler(request, params, url).catch((error: Error) => ({ status: 500, body: { error: error.message } }))
+    const reply = await route.handler(request, { params, url }).catch((error: Error) => ({ status: 500, body: { error: error.message } }))
     send(response, reply)
   }
 
@@ -92,7 +94,12 @@ export const serve = (name: string, port: number, routes: Readonly<Record<string
 export const internalSecretOk = (request: IncomingMessage) =>
   request.headers["x-internal-secret"] === process.env.INTERNAL_HTTP_SHARED_SECRET
 
-export const post = async (url: string, body: unknown, headers: Readonly<Record<string, string>> = {}) => {
+export const post = (url: string, body: unknown) => postWithHeaders(url, { body, headers: {} })
+
+export const postWithHeaders = async (
+  url: string,
+  { body, headers }: { readonly body: unknown; readonly headers: Readonly<Record<string, string>> }
+) => {
   const response = await fetch(url, {
     method: "POST",
     headers: { "content-type": "application/json", ...headers },

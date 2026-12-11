@@ -36,7 +36,7 @@ describe("env", () => {
 
     const pristine = { ...sourced, GRAPHQL_URL: { value: "http://localhost:4000/graphql", sensitive: false, source: "varlock" } }
     const owned = { DATABASE_URL: { value: "postgres://127.0.0.1:6000/app_main", source: "infra:postgres" } }
-    const vars = Object.fromEntries(mergeEnv(sourced, pristine, owned).map((entry) => [entry.key, entry]))
+    const vars = Object.fromEntries(mergeEnv({ sourced, pristine, ownedEnv: owned }).map((entry) => [entry.key, entry]))
     expect(vars.DATABASE_URL).toMatchObject({
       value: "postgres://127.0.0.1:6000/app_main",
       source: "infra:postgres",
@@ -55,7 +55,7 @@ describe("env", () => {
       OTEL_SERVICE_NAME: { value: "api", source: "forkyard:otel" }
     }
 
-    const vars = Object.fromEntries(mergeEnv(sourced, {}, owned).map((entry) => [entry.key, entry]))
+    const vars = Object.fromEntries(mergeEnv({ sourced, pristine: {}, ownedEnv: owned }).map((entry) => [entry.key, entry]))
     expect(vars.OTEL_EXPORTER_OTLP_ENDPOINT).toMatchObject({ value: "http://127.0.0.1:14319", source: "varlock" })
     expect(vars.OTEL_SERVICE_NAME).toMatchObject({ value: "api", source: "forkyard:otel" })
   })

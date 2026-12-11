@@ -25,6 +25,7 @@ describe("forkyard lint rules", () => {
           "forkyard(no-in-guard)",
           "forkyard(no-nested-if)",
           "forkyard(no-mixed-conditions)",
+          "forkyard(max-positional-params)",
           "forkyard(no-accumulating-spread)",
           "typescript(no-non-null-assertion)"
         ]

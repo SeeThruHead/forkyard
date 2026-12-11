@@ -20,8 +20,14 @@ export const forkyardName = (...parts: ReadonlyArray<string | number>) => [`fork
 
 export const containerName = (infra: string, instance: string) => forkyardName(infra, instance.replaceAll(/[^a-zA-Z0-9]+/g, "-"))
 
-export const readyOrExit = <A, E, R>(infra: string, started: InfraProcess, check: Effect.Effect<A, E, R>, within: `${number} seconds`) =>
-  pollUntilReady(infra, check, { every: "200 millis", within }).pipe(
+export type ReadyWait<A, E, R> = {
+  readonly infra: string
+  readonly check: Effect.Effect<A, E, R>
+  readonly within: `${number} seconds`
+}
+
+export const readyOrExit = <A, E, R>(started: InfraProcess, { infra, check, within }: ReadyWait<A, E, R>) =>
+  pollUntilReady(check, { what: infra, every: "200 millis", within }).pipe(
     unlessItExits(started),
     Effect.mapError((error) => new InfraError({ infra, message: error.message })),
     Effect.withSpan("Shared.readyOrExit", { attributes: { "forkyard.infra": infra } })

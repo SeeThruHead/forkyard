@@ -14,6 +14,13 @@ import { Status } from "./Status.ts"
 import { Supervisor } from "./Supervisor.ts"
 import { Worktrees } from "./Worktrees.ts"
 
+type UpRequest = {
+  readonly root: AbsolutePath
+  readonly branch: string
+  readonly profile: string
+  readonly requested: AbsolutePath | undefined
+}
+
 export const layer = (options: { readonly dashboardUrl: string }) =>
   ForkyardRpcs.toLayer(
     Effect.gen(function* () {
@@ -57,9 +64,9 @@ export const layer = (options: { readonly dashboardUrl: string }) =>
       })
 
       const stackFileOf = (root: AbsolutePath) =>
-        findStackFile(fs, path, root).pipe(Effect.map(Option.getOrElse(() => AbsolutePath.make(path.join(root, "forkyard.config.ts")))))
+        findStackFile({ fs, path }, root).pipe(Effect.map(Option.getOrElse(() => AbsolutePath.make(path.join(root, "forkyard.config.ts")))))
 
-      const up = Effect.fn("Api.up")(function* (root: AbsolutePath, branch: string, profile: string, requested: AbsolutePath | undefined) {
+      const up = Effect.fn("Api.up")(function* ({ root, branch, profile, requested }: UpRequest) {
         const stackFile = requested ?? (yield* stackFileOf(root))
         const id = yield* worktrees.up({ root, branch, profile, stackFile })
 
@@ -67,7 +74,7 @@ export const layer = (options: { readonly dashboardUrl: string }) =>
       })
 
       return ForkyardRpcs.of({
-        Up: ({ root, branch, profile, stackFile }) => up(root, branch, profile ?? "default", stackFile),
+        Up: ({ root, branch, profile, stackFile }) => up({ root, branch, profile: profile ?? "default", requested: stackFile }),
         Down: ({ id }) => worktrees.down(id),
         Status: () => status.changes,
         Logs: ({ id }) => status.logs.pipe(Stream.filter((line) => line.owner === ownerOfWorktree(id))),

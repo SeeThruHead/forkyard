@@ -5,8 +5,8 @@ const namespace = process.env.TEMPORAL_NAMESPACE_NOTIFICATIONS ?? "notifications
 
 const activities: NotificationActivities = {
   sendReceipt: async (deliveryId) => {
-    await record(deliveryId, "receipt emailed", namespace)
+    await record({ deliveryId, step: "receipt emailed", namespace })
   }
 }
 
-await runWorker(namespace, queues.notifications, activities)
+await runWorker(namespace, { taskQueue: queues.notifications, activities })

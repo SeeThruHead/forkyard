@@ -15,7 +15,7 @@ export const makeSharedCheckout = Effect.fnUntraced(function* (sharedDir: string
   const path = yield* Path.Path
 
   const gitIn = (id: WorktreeId, at: { readonly root: string; readonly args: ReadonlyArray<string> }) =>
-    changes.exec(id, at.root, git(...at.args)).pipe(
+    changes.exec({ id, root: at.root }, git(...at.args)).pipe(
       Effect.map((output) => output.trim()),
       Effect.mapError((error) => new InfraError({ infra: "shared", message: error.message }))
     )

@@ -112,8 +112,7 @@ const worktreeOfRow = Row.$match({
 
 const rowsOf = (
   worktrees: ReadonlyArray<WorktreeView>,
-  collapsed: ReadonlyArray<string>,
-  expanded: ReadonlyArray<string>
+  { collapsed, expanded }: { readonly collapsed: ReadonlyArray<string>; readonly expanded: ReadonlyArray<string> }
 ): ReadonlyArray<Row> =>
   [...new Set(worktrees.map((worktree) => worktree.project))].flatMap((project) => {
     const members = worktrees.filter((worktree) => worktree.project === project)
@@ -252,7 +251,7 @@ export const Home = ({ snapshot, usage, daemon, rows, onOpen, onStop, onDashboar
   const [collapsed, setCollapsed] = useState<ReadonlyArray<string>>([])
   const [expanded, setExpanded] = useState<ReadonlyArray<string>>([])
   const worktrees = Object.values(snapshot).sort(branchOrder)
-  const list = rowsOf(worktrees, collapsed, expanded)
+  const list = rowsOf(worktrees, { collapsed, expanded })
   const total = usageOfPids(usage, distinctPids(worktrees))
   const processes = worktrees.reduce((sum, worktree) => sum + Object.keys(worktree.services).length, 0)
   const index = Math.min(selected, Math.max(0, list.length - 1))

@@ -52,7 +52,7 @@ const findRoot = Effect.fn("findRoot")(function* (dir: string): Effect.fn.Return
   const path = yield* Path.Path
   const parent = path.dirname(dir)
 
-  if (Option.isSome(yield* findStackFile(fs, path, dir))) return AbsolutePath.make(dir)
+  if (Option.isSome(yield* findStackFile({ fs, path }, dir))) return AbsolutePath.make(dir)
 
   if (parent === dir) return yield* Effect.fail(`no ${stackFileLocations.join(" or ")} in this directory or any parent`)
 
@@ -61,17 +61,22 @@ const findRoot = Effect.fn("findRoot")(function* (dir: string): Effect.fn.Return
 
 const firstLine = (output: string) => output.trim().split(/[\n,]/)[0]?.trim() ?? ""
 
-const askVcs = (root: string, command: string, args: ReadonlyArray<string>) =>
+const askVcs = (root: string, { command, args }: { readonly command: string; readonly args: ReadonlyArray<string> }) =>
   ChildProcessSpawner.ChildProcessSpawner.use((spawner) => spawner.string(ChildProcess.make(command, [...args], { cwd: root }))).pipe(
     Effect.map(firstLine),
     Effect.orElseSucceed(() => "")
   )
 
 const jjBookmark = (root: string) =>
-  askVcs(root, "jj", ["log", "-r", "heads(::@ & bookmarks())", "--no-graph", "-T", 'local_bookmarks.map(|b| b.name()).join(",") ++ "\\n"'])
+  askVcs(root, {
+    command: "jj",
+    args: ["log", "-r", "heads(::@ & bookmarks())", "--no-graph", "-T", 'local_bookmarks.map(|b| b.name()).join(",") ++ "\\n"']
+  })
 
 const gitBranch = (root: string) =>
-  askVcs(root, "git", ["rev-parse", "--abbrev-ref", "HEAD"]).pipe(Effect.map((branch) => (branch === "HEAD" ? "" : branch)))
+  askVcs(root, { command: "git", args: ["rev-parse", "--abbrev-ref", "HEAD"] }).pipe(
+    Effect.map((branch) => (branch === "HEAD" ? "" : branch))
+  )
 
 const branchOf = Effect.fn("branchOf")(function* (root: string) {
   const path = yield* Path.Path
@@ -201,44 +206,51 @@ const env = Command.make("env", { service: serviceArgument }, ({ service }) =>
 
 type ServiceRpc = "Own" | "Share" | "Start" | "Stop"
 
-const serviceCommand = (name: string, rpc: ServiceRpc, done: (worktree: string, service: string) => string, description: string) =>
+type ServiceCommand = {
+  readonly name: string
+  readonly rpc: ServiceRpc
+  readonly done: (said: { readonly worktree: string; readonly service: string }) => string
+  readonly description: string
+}
+
+const serviceCommand = ({ name, rpc, done, description }: ServiceCommand) =>
   Command.make(name, { service: serviceArgument }, ({ service }) =>
     Effect.gen(function* () {
       const forkyard = yield* ForkyardClient
       const worktree = yield* runningHere()
       const parsed = yield* parseService(service)
       yield* forkyard[rpc]({ id: worktree.id, service: parsed })
-      yield* Console.log(done(worktree.id, service))
+      yield* Console.log(done({ worktree: worktree.id, service }))
     }).pipe(Effect.scoped, Effect.provide(client))
   ).pipe(Command.withDescription(description))
 
-const ownCommand = serviceCommand(
-  "own",
-  "Own",
-  (worktree, service) => `${worktree} runs ${service} here from now on`,
-  "Run this worktree's own copy of a service or infra instead of the shared one"
-)
+const ownCommand = serviceCommand({
+  name: "own",
+  rpc: "Own",
+  done: ({ worktree, service }) => `${worktree} runs ${service} here from now on`,
+  description: "Run this worktree's own copy of a service or infra instead of the shared one"
+})
 
-const shareCommand = serviceCommand(
-  "share",
-  "Share",
-  (worktree, service) => `${worktree} uses the shared ${service} again, unless it calls or uses something that runs here`,
-  "Undo own: use the shared copy of a service or infra again"
-)
+const shareCommand = serviceCommand({
+  name: "share",
+  rpc: "Share",
+  done: ({ worktree, service }) => `${worktree} uses the shared ${service} again, unless it calls or uses something that runs here`,
+  description: "Undo own: use the shared copy of a service or infra again"
+})
 
-const startCommand = serviceCommand(
-  "start",
-  "Start",
-  (worktree, service) => `${worktree} starts ${service}, here or shared, with what it waits on`,
-  "Start a service this worktree needs, here if it runs here and in the shared stack otherwise"
-)
+const startCommand = serviceCommand({
+  name: "start",
+  rpc: "Start",
+  done: ({ worktree, service }) => `${worktree} starts ${service}, here or shared, with what it waits on`,
+  description: "Start a service this worktree needs, here if it runs here and in the shared stack otherwise"
+})
 
-const stopCommand = serviceCommand(
-  "stop",
-  "Stop",
-  (worktree, service) => `${worktree} no longer asks for ${service}`,
-  "Undo start: stop asking for a service"
-)
+const stopCommand = serviceCommand({
+  name: "stop",
+  rpc: "Stop",
+  done: ({ worktree, service }) => `${worktree} no longer asks for ${service}`,
+  description: "Undo start: stop asking for a service"
+})
 
 const sharedUpdate = Command.make("update", {}, () =>
   Effect.gen(function* () {
