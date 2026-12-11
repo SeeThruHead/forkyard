@@ -1,4 +1,5 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
+import { Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { useState } from "react"
 import { ServiceName } from "../../src/Ids.ts"
@@ -22,7 +23,9 @@ import { go } from "./ui.tsx"
 
 const collapsedKey = "forkyard.collapsed"
 
-const readCollapsed = (): ReadonlyArray<string> => JSON.parse(localStorage.getItem(collapsedKey) ?? "[]")
+const decodeCollapsed = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.String)))
+
+const readCollapsed = (): ReadonlyArray<string> => Option.getOrElse(decodeCollapsed(localStorage.getItem(collapsedKey)), () => [])
 
 const toggled = (list: ReadonlyArray<string>, item: string) =>
   list.includes(item) ? list.filter((other) => other !== item) : [...list, item]

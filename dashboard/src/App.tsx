@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react"
+import { Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import type { ReactNode } from "react"
 import { WorktreeId } from "../../src/Ids.ts"
@@ -43,7 +44,7 @@ const Compare = ({ snapshot, project, service }: { readonly snapshot: Snapshot; 
 const Page = ({ snapshot, usage }: { readonly snapshot: Snapshot; readonly usage: UsageMap }): ReactNode => {
   const [view, ...rest] = useRoute()
   const id = WorktreeId.makeOption(rest[0] ?? "")
-  const worktree = id._tag === "Some" ? snapshot[id.value] : undefined
+  const worktree = Option.match(id, { onNone: () => undefined, onSome: (value) => snapshot[value] })
   const ids = Object.values(snapshot)
     .filter((other) => other.project === worktree?.project)
     .sort(worktreeOrder)

@@ -1,5 +1,5 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
-import { Cause } from "effect"
+import { Cause, DateTime } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { type ReactNode, useEffect, useRef, useSyncExternalStore } from "react"
 import type { ProcessOwner, RunId, ServiceName, WorktreeId } from "../../src/Ids.ts"
@@ -118,7 +118,7 @@ export const byProject = (snapshot: Snapshot) =>
     )
   ).sort(([a], [b]) => a.localeCompare(b))
 
-const time = (at: number) => new Date(at).toLocaleTimeString()
+const time = (at: number) => DateTime.formatLocal(DateTime.makeUnsafe(at), { timeStyle: "medium" })
 
 const runLabel = (run: RunInfo) => {
   if (run._tag === "Running") return `run #${run.n}, running since ${time(run.startedAt)}`

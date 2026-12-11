@@ -13,7 +13,7 @@ import {
   type UsageMap,
   type WorktreeView
 } from "../../src/Model.ts"
-import { allLogsAtom, daemonLogAtom, envAtom, envKey, followKey, restartAtom, runLogAtom, runsAtom, runsKey } from "./forkyard.ts"
+import { allLogsAtom, daemonLogAtom, envAtom, envKey, restartAtom, runLogAtom, runsAtom, runsKey } from "./forkyard.ts"
 import { keyColor } from "./format.ts"
 import { go } from "./ui.tsx"
 
@@ -112,7 +112,7 @@ const AllOutput = ({ worktree, filter }: { readonly worktree: WorktreeView; read
     const run = runOf(view.state)
     return run ? [[name, run.runId] as const] : []
   })
-  const lines = resultLines(useAtomValue(allLogsAtom(followKey(runs))))
+  const lines = resultLines(useAtomValue(allLogsAtom(runs)))
   return <LogView lines={lines.map((line) => ({ key: line.key, text: line.line }))} filter={filter} showKey />
 }
 

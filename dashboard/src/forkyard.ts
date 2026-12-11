@@ -4,7 +4,7 @@ import { OtlpSerialization, OtlpTracer } from "effect/observability"
 import { Atom, AtomRpc } from "effect/reactivity"
 import { RpcClient, RpcSerialization } from "effect/rpc"
 import { Socket } from "effect/socket"
-import { ProcessOwner, type RunId, ServiceName, WorktreeId } from "../../src/Ids.ts"
+import type { ProcessOwner, RunId, ServiceName, WorktreeId } from "../../src/Ids.ts"
 import type { DaemonLine, RunLine } from "../../src/Model.ts"
 import { ForkyardRpcs } from "../../src/Protocol.ts"
 
@@ -47,21 +47,21 @@ export const runLogAtom = Atom.family((runId: RunId) =>
   )
 )
 
-export const runsKey = (owner: ProcessOwner, service: string, version: string) => `${owner}|${service}|${version}`
+type RunsKey = { readonly owner: ProcessOwner; readonly service: string; readonly version: string }
 
-export const runsAtom = Atom.family((key: string) => {
-  const [owner, service] = key.split("|") as [string, string]
-  return Forkyard.runtime.atom(Effect.flatMap(client, (forkyard) => forkyard("Runs", { owner: ProcessOwner.make(owner), service })))
-})
+export const runsKey = (owner: ProcessOwner, service: string, version: string): RunsKey => ({ owner, service, version })
 
-export const envKey = (id: WorktreeId, service: ServiceName, version: string) => `${id}|${service}|${version}`
+export const runsAtom = Atom.family(({ owner, service }: RunsKey) =>
+  Forkyard.runtime.atom(Effect.flatMap(client, (forkyard) => forkyard("Runs", { owner, service })))
+)
 
-export const envAtom = Atom.family((key: string) => {
-  const [id, service] = key.split("|") as [string, string]
-  return Forkyard.runtime.atom(
-    Effect.flatMap(client, (forkyard) => forkyard("Env", { id: WorktreeId.make(id), service: ServiceName.make(service) }))
-  )
-})
+type EnvKey = { readonly id: WorktreeId; readonly service: ServiceName; readonly version: string }
+
+export const envKey = (id: WorktreeId, service: ServiceName, version: string): EnvKey => ({ id, service, version })
+
+export const envAtom = Atom.family(({ id, service }: EnvKey) =>
+  Forkyard.runtime.atom(Effect.flatMap(client, (forkyard) => forkyard("Env", { id, service })))
+)
 
 export const restartAtom = Forkyard.runtime.fn((target: { readonly id: WorktreeId; readonly service: ServiceName }) =>
   Effect.flatMap(client, (forkyard) => forkyard("Restart", target)).pipe(
@@ -85,22 +85,13 @@ export const daemonLogAtom = Forkyard.runtime
 
 export type TaggedLine = { readonly key: string; readonly at: number; readonly line: string }
 
-export const followKey = (runs: ReadonlyArray<readonly [string, RunId]>) => runs.map(([key, runId]) => `${key}=${runId}`).join(",")
+type FollowedRuns = ReadonlyArray<readonly [string, RunId]>
 
-const parseFollowKey = (key: string) =>
-  key
-    .split(",")
-    .filter(Boolean)
-    .map((part) => {
-      const [name, runId] = part.split("=") as [string, string]
-      return [name, Number(runId) as RunId] as const
-    })
-
-export const allLogsAtom = Atom.family((key: string) =>
+export const allLogsAtom = Atom.family((runs: FollowedRuns) =>
   Forkyard.runtime.atom(
     stream((forkyard) =>
       Stream.mergeAll(
-        parseFollowKey(key).map(([name, runId]) =>
+        runs.map(([name, runId]) =>
           forkyard("RunLog", { runId }).pipe(Stream.map((line): TaggedLine => ({ key: name, at: line.at, line: line.line })))
         ),
         { concurrency: "unbounded" }
