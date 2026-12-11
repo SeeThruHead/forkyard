@@ -1,5 +1,5 @@
 import { NodeHttpClient, NodeHttpServer } from "@effect/platform-node"
-import { Cause, Context, Effect, Layer, Ref, Schedule, type Scope } from "effect"
+import { Cause, Context, Effect, Layer, Record, Ref, Schedule, type Scope } from "effect"
 import { NetAddress } from "effect/net"
 import { HttpBody, HttpClient, HttpClientRequest, HttpMethod, HttpServer, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { createServer } from "node:http"
@@ -8,7 +8,7 @@ import { Router } from "./Router.ts"
 
 const hopByHop = ["connection", "keep-alive", "transfer-encoding", "upgrade", "proxy-connection"]
 
-const forwardable = (headers: Readonly<Record<string, string>>) =>
+const forwardable = (headers: Record.ReadonlyRecord<string, string>) =>
   Object.fromEntries(Object.entries(headers).filter(([key]) => !hopByHop.includes(key.toLowerCase())))
 
 const hostOf = (header: string | undefined) => (header ?? "").split(":")[0] ?? ""
@@ -19,9 +19,6 @@ const portOf = (address: NetAddress.SocketAddress) =>
   NetAddress.isUnixPathAddress(address)
     ? Effect.die("the waker listens on TCP loopback, so its server never has a Unix socket address")
     : Effect.succeed(Port.make(address.port))
-
-const without = <A>(all: Readonly<Record<string, A>>, host: string) =>
-  Object.fromEntries(Object.entries(all).filter(([key]) => key !== host))
 
 export class Waker extends Context.Service<
   Waker,
@@ -36,8 +33,8 @@ export class Waker extends Context.Service<
       const server = yield* HttpServer.HttpServer
       const router = yield* Router
       const http = yield* HttpClient.HttpClient
-      const held = yield* Ref.make<Readonly<Record<string, true>>>({})
-      const sleeping = yield* Ref.make<Readonly<Record<string, Effect.Effect<void>>>>({})
+      const held = yield* Ref.make<Record.ReadonlyRecord<string, true>>({})
+      const sleeping = yield* Ref.make<Record.ReadonlyRecord<string, Effect.Effect<void>>>({})
       const port = yield* portOf(server.address)
 
       const elsewhere = (target: Port | undefined): target is Port => target !== undefined && target !== port
@@ -101,13 +98,13 @@ export class Waker extends Context.Service<
       const holdWhileDown = (host: string) =>
         Effect.acquireRelease(
           Ref.update(held, (all) => ({ ...all, [host]: true as const })),
-          () => Ref.update(held, (all) => without(all, host))
+          () => Ref.update(held, Record.remove(host))
         ).pipe(Effect.andThen(router.fallback({ host, port })))
 
       const sleepUntilRequested = (host: string, wake: Effect.Effect<void>) =>
         Effect.acquireRelease(
           Ref.update(sleeping, (all) => ({ ...all, [host]: wake })),
-          () => Ref.update(sleeping, (all) => without(all, host))
+          () => Ref.update(sleeping, Record.remove(host))
         ).pipe(Effect.asVoid)
 
       return Waker.of({ holdWhileDown, sleepUntilRequested })

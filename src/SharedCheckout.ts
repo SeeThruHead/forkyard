@@ -1,14 +1,10 @@
 import { Effect, FileSystem, Path, Context, Layer } from "effect"
 import { DaemonConfig } from "./DaemonConfig.ts"
 import { Changes } from "./Changes.ts"
-import { AbsolutePath, BranchSlug, worktreeId, type WorktreeId } from "./Ids.ts"
-import { defaultProfile, InfraError, type Run, type Worktree } from "./Stack.ts"
+import { AbsolutePath, worktreeId, type WorktreeId } from "./Ids.ts"
+import { cmd, InfraError, sharedBranchFor, type Worktree } from "./Stack.ts"
 
 type Checkout = { readonly origin: Worktree; readonly shared: Worktree; readonly ref: string }
-
-const git = (...args: ReadonlyArray<string>): Run => ({ command: "git", args })
-
-const sharedBranch = (profile: string) => BranchSlug.make(profile === defaultProfile ? "shared" : `shared-${profile}`)
 
 const make = Effect.gen(function* () {
   const { sharedDir } = yield* DaemonConfig
@@ -17,13 +13,13 @@ const make = Effect.gen(function* () {
   const path = yield* Path.Path
 
   const gitIn = (id: WorktreeId, at: { readonly root: string; readonly args: ReadonlyArray<string> }) =>
-    changes.exec({ id, root: at.root }, git(...at.args)).pipe(
+    changes.exec({ id, root: at.root }, cmd("git", ...at.args)).pipe(
       Effect.map((output) => output.trim()),
       Effect.mapError((error) => new InfraError({ infra: "shared", message: error.message }))
     )
 
   const worktreeOf = (worktree: Worktree): Worktree => {
-    const branch = sharedBranch(worktree.profile)
+    const branch = sharedBranchFor(worktree.profile)
     const id = worktreeId(branch, worktree.project)
 
     return {

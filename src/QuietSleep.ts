@@ -1,17 +1,11 @@
 import { Duration, Effect, Option, Schedule, Stream, Context, Layer } from "effect"
 import { Activity } from "./Activity.ts"
+import * as Pinned from "./Pinned.ts"
 import { Pins } from "./Pins.ts"
 import { isRouted, type Target, waitingViewOf } from "./ServiceNodes.ts"
 import { hostOf, type ServiceNode, type Worktree } from "./Stack.ts"
 import { Status } from "./Status.ts"
 import { Waker } from "./Waker.ts"
-
-type Pinned = readonly [own: ReadonlySet<string>, started: ReadonlySet<string>]
-
-const nothingPinned: Pinned = [new Set(), new Set()]
-
-const startedButNotOwned = (services: ReadonlyArray<ServiceNode>, [own, started]: Pinned) =>
-  services.filter((service) => started.has(service.name) && !own.has(service.name))
 
 const make = Effect.gen(function* () {
   const waker = yield* Waker
@@ -59,15 +53,13 @@ const make = Effect.gen(function* () {
   ) => {
     const routed = watched.services.filter((service) => isRouted(service.exposure))
 
-    const check = Stream.zipLatest(pins.changes({ id: worktree.id, kind: "own" }), pins.changes({ id: worktree.id, kind: "start" })).pipe(
-      Stream.runHead,
-      Effect.map(Option.getOrElse(() => nothingPinned)),
-      Effect.flatMap((pinned) =>
-        Effect.forEach(startedButNotOwned(routed, pinned), (service) => sleepIfQuiet({ worktree, service }, watched.after), {
-          discard: true
-        })
-      )
-    )
+    const check = Effect.gen(function* () {
+      const pinned = Option.getOrElse(yield* Stream.runHead(pins.pinned(worktree.id)), () => Pinned.nothing)
+
+      yield* Effect.forEach(Pinned.startedNotOwned(pinned, routed), (service) => sleepIfQuiet({ worktree, service }, watched.after), {
+        discard: true
+      })
+    })
 
     return check.pipe(Effect.repeat(Schedule.spaced("1 minute")), Effect.forkScoped)
   }

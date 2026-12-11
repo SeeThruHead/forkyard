@@ -1,6 +1,6 @@
-import { Clock, Effect, Metric, Ref, Context, Layer } from "effect"
+import { Clock, Context, Effect, Layer, Metric, Record, Ref } from "effect"
 import { owned } from "./Env.ts"
-import type { InfraName, WorktreeId } from "./Ids.ts"
+import { type InfraName, type WorktreeId, worktreeInfraKey } from "./Ids.ts"
 import { InfraManager } from "./InfraManager.ts"
 import * as Metrics from "./Metrics.ts"
 import { InfraView } from "./Model.ts"
@@ -14,26 +14,21 @@ type Lease = { readonly spec: InfraSpec; readonly tenant: Worktree }
 
 export type InfraRequest = { readonly id: WorktreeId; readonly infra: InfraName; readonly action: string }
 
-const heldKey = (id: WorktreeId, name: InfraName) => `${id}|${name}`
-
-const without = <A>(entries: Readonly<Record<string, A>>, key: string) =>
-  Object.fromEntries(Object.entries(entries).filter(([entry]) => entry !== key))
-
 const make = Effect.gen(function* () {
   const infra = yield* InfraManager
   const status = yield* Status
-  const held = yield* Ref.make<Readonly<Record<string, Held>>>({})
+  const held = yield* Ref.make<Record.ReadonlyRecord<string, Held>>({})
 
   const hold = (worktree: Worktree, entry: Omit<Held, "worktree">) => {
-    const key = heldKey(worktree.id, entry.spec.name)
+    const key = worktreeInfraKey(worktree.id, entry.spec.name)
 
     return Ref.update(held, (all) => ({ ...all, [key]: { ...entry, worktree } })).pipe(
-      Effect.andThen(Effect.addFinalizer(() => Ref.update(held, (all) => without(all, key))))
+      Effect.andThen(Effect.addFinalizer(() => Ref.update(held, Record.remove(key))))
     )
   }
 
   const act = Effect.fn("Supervisor.infraAction")(function* ({ id, infra: name, action }: InfraRequest) {
-    const entry = (yield* Ref.get(held))[heldKey(id, name)]
+    const entry = (yield* Ref.get(held))[worktreeInfraKey(id, name)]
 
     if (!entry) return yield* new InfraError({ infra: name, message: `${id} is not running ${name}` })
 

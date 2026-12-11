@@ -98,6 +98,8 @@ export type ProcessOwner = typeof ProcessOwner.Type
 
 export const ownerOfWorktree = (id: WorktreeId): ProcessOwner => ProcessOwner.make(id)
 
+export const worktreeInfraKey = (id: WorktreeId, name: InfraName) => `${id}|${name}`
+
 export const ownerOfInfra = (instance: string): ProcessOwner => ProcessOwner.make(`infra:${instance}`)
 
 export const daemonOwner: ProcessOwner = ProcessOwner.make("forkyard")

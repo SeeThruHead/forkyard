@@ -1,5 +1,5 @@
 import { Effect, Schema, type Scope } from "effect"
-import type { Run } from "./Stack.ts"
+import type { InfraNode, Run, ServiceNode } from "./Stack.ts"
 
 export class InputsError extends Schema.TaggedError<InputsError>()("InputsError", {
   message: Schema.String
@@ -8,6 +8,11 @@ export class InputsError extends Schema.TaggedError<InputsError>()("InputsError"
 export type Inputs = { readonly paths: ReadonlyArray<string> }
 
 export type InputsTarget = { readonly name: string; readonly kind: "service" | "infra" }
+
+export const inputsTargetsOf = (services: ReadonlyArray<ServiceNode>, infra: ReadonlyArray<InfraNode>): ReadonlyArray<InputsTarget> => [
+  ...services.map((service) => ({ name: service.name, kind: "service" as const })),
+  ...infra.map((node) => ({ name: node.spec.name, kind: "infra" as const }))
+]
 
 export type InputsContext = {
   readonly root: string

@@ -1,16 +1,7 @@
 import { Context, Data, type Duration, Effect, Predicate, Record, Ref, Schema, type Scope } from "effect"
 import type { EnvSource } from "./EnvSource.ts"
 import type { InputsHook } from "./Inputs.ts"
-import {
-  type AbsolutePath,
-  type BranchSlug,
-  type InfraName,
-  type Pid,
-  type Port,
-  ProjectName,
-  ServiceName,
-  type WorktreeId
-} from "./Ids.ts"
+import { type AbsolutePath, BranchSlug, type InfraName, type Pid, type Port, ProjectName, ServiceName, type WorktreeId } from "./Ids.ts"
 
 export type Worktree = {
   readonly id: WorktreeId
@@ -21,6 +12,10 @@ export type Worktree = {
   readonly domain: string
   readonly proxyPort: Port
 }
+
+export const sharedBranchFor = (profile: string) => BranchSlug.make(profile === defaultProfile ? "shared" : `shared-${profile}`)
+
+export const sharedStackKey = (worktree: Worktree) => `${worktree.project}|${worktree.profile}`
 
 export type Command = {
   readonly command: string

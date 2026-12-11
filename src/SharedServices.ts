@@ -1,55 +1,31 @@
-import { Array, Effect, Result, Stream, SubscriptionRef, Context, Layer } from "effect"
-import type { Port, ServiceName, WorktreeId } from "./Ids.ts"
+import { Context, Effect, Layer, Stream, SubscriptionRef } from "effect"
+import type { Port, WorktreeId } from "./Ids.ts"
 import { instanceKey, Instances } from "./Instances.ts"
 import { ServiceState } from "./Model.ts"
 import { Router } from "./Router.ts"
 import { isRouted, type Target, waitingViewOf } from "./ServiceNodes.ts"
 import { type Ready, signalFailed, signalReady } from "./ServiceReadiness.ts"
-import { restartKey } from "./ServiceRunner.ts"
 import { hostOf, type Worktree } from "./Stack.ts"
 import { Status } from "./Status.ts"
+import * as DemandCounts from "./DemandCounts.ts"
+import type { Demand } from "./DemandCounts.ts"
+import { sameNames } from "./Names.ts"
 
 export type SharedRun = { readonly worktree: Worktree; readonly base: SubscriptionRef.SubscriptionRef<string> }
-
-type DemandCounts = Readonly<Record<string, number>>
-
-const sameNames = (a: ReadonlySet<string>, b: ReadonlySet<string>) => a.size === b.size && [...a].every((name) => b.has(name))
-
-const servicesDemandedIn = (counts: DemandCounts, sharedId: WorktreeId): ReadonlySet<string> => {
-  const prefix = `${sharedId}/`
-
-  return new Set(
-    Array.filterMap(Object.entries(counts), ([key, count]) => {
-      if (count <= 0) return Result.failVoid
-
-      if (!key.startsWith(prefix)) return Result.failVoid
-
-      return Result.succeed(key.slice(prefix.length))
-    })
-  )
-}
-
-const adjustDemand = (key: string, by: number) => (counts: DemandCounts) => ({ ...counts, [key]: (counts[key] ?? 0) + by })
 
 const make = Effect.gen(function* () {
   const status = yield* Status
   const instances = yield* Instances
   const router = yield* Router
-  const demandCounts = yield* SubscriptionRef.make<DemandCounts>({})
+  const demandCounts = yield* SubscriptionRef.make<DemandCounts.DemandCounts>({})
 
-  const demand = (sharedId: WorktreeId, service: ServiceName) => {
-    const key = restartKey(sharedId, service)
-
-    return Effect.acquireRelease(SubscriptionRef.update(demandCounts, adjustDemand(key, 1)), () =>
-      SubscriptionRef.update(demandCounts, adjustDemand(key, -1))
+  const demand = (wanted: Demand) =>
+    Effect.acquireRelease(SubscriptionRef.update(demandCounts, DemandCounts.adjust(wanted, 1)), () =>
+      SubscriptionRef.update(demandCounts, DemandCounts.adjust(wanted, -1))
     ).pipe(Effect.asVoid)
-  }
 
   const demandedIn = (sharedId: WorktreeId) =>
-    SubscriptionRef.changes(demandCounts).pipe(
-      Stream.map((counts) => servicesDemandedIn(counts, sharedId)),
-      Stream.changesWith(sameNames)
-    )
+    SubscriptionRef.changes(demandCounts).pipe(Stream.map(DemandCounts.demandedIn(sharedId)), Stream.changesWith(sameNames))
 
   const mirror = (target: Target, ready: Ready) => (state: ServiceState) => {
     const apply = status.serviceState({ id: target.worktree.id, name: target.service.name }, state)
@@ -89,7 +65,7 @@ const make = Effect.gen(function* () {
     const sharedId = use.shared.worktree.id
 
     yield* status.service({ id: target.worktree.id, name: target.service.name }, { ...waitingViewOf(target), sharedWith: sharedId })
-    yield* demand(sharedId, target.service.name)
+    yield* demand({ sharedId, service: target.service.name })
 
     return yield* Effect.all([followState(target, { sharedId, ready: use.ready }), followRoute(target, sharedId)], {
       concurrency: 2,

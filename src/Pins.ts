@@ -1,5 +1,7 @@
 import { Array, Context, Effect, Layer, Result, Schema, Semaphore, Stream, SubscriptionRef } from "effect"
 import { SqlClient } from "effect/sql"
+import { sameNames } from "./Names.ts"
+import type { Pinned } from "./Pinned.ts"
 import type { WorktreeId } from "./Ids.ts"
 
 export type PinKind = "own" | "start"
@@ -24,14 +26,13 @@ const pinnedName =
 
 const namesIn = (rows: ReadonlyArray<PinRow>, scope: PinScope): ReadonlySet<string> => new Set(Array.filterMap(rows, pinnedName(scope)))
 
-const sameNames = (a: ReadonlySet<string>, b: ReadonlySet<string>) => a.size === b.size && [...a].every((name) => b.has(name))
-
 export class Pins extends Context.Service<
   Pins,
   {
     readonly pin: (scope: PinScope, service: string) => Effect.Effect<void>
     readonly unpin: (scope: PinScope, service: string) => Effect.Effect<void>
     readonly changes: (scope: PinScope) => Stream.Stream<ReadonlySet<string>>
+    readonly pinned: (id: WorktreeId) => Stream.Stream<Pinned>
   }
 >()("forkyard/Pins") {
   static readonly layer = Layer.effect(
@@ -58,7 +59,10 @@ export class Pins extends Context.Service<
           Stream.changesWith(sameNames)
         )
 
-      return Pins.of({ pin, unpin, changes })
+      const pinned = (id: WorktreeId) =>
+        Stream.zipLatestWith(changes({ id, kind: "own" }), changes({ id, kind: "start" }), (own, started): Pinned => ({ own, started }))
+
+      return Pins.of({ pin, unpin, changes, pinned })
     })
   )
 }

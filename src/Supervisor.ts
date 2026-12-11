@@ -1,20 +1,21 @@
-import { Array, Context, Effect, FileSystem, Layer, Path, RcMap, Ref, Result, type Scope, Stream, SubscriptionRef } from "effect"
+import { Context, Effect, FileSystem, Layer, Path, RcMap, Record, Ref, type Scope, Stream, SubscriptionRef } from "effect"
 import { Changes, type Session } from "./Changes.ts"
 import { EnvResolver } from "./Env.ts"
 import type { ServiceName, WorktreeId } from "./Ids.ts"
 import { InfraHolding, type InfraRequest } from "./InfraHolding.ts"
-import type { InputsTarget } from "./Inputs.ts"
+import { type InputsTarget, inputsTargetsOf } from "./Inputs.ts"
+import * as Pinned from "./Pinned.ts"
 import { Pins } from "./Pins.ts"
 import { ownedNames } from "./Placement.ts"
 import { plan } from "./Plan.ts"
 import { QuietSleep } from "./QuietSleep.ts"
-import { isLongRunning, type Target, worktreeAttributes } from "./ServiceNodes.ts"
+import { type Target, worktreeAttributes } from "./ServiceNodes.ts"
 import { type Readiness, readinessOf, readyOf } from "./ServiceReadiness.ts"
 import { restartKey, ServiceRunner } from "./ServiceRunner.ts"
 import { SharedCheckout } from "./SharedCheckout.ts"
 import { SharedServices, type SharedRun } from "./SharedServices.ts"
 import { type Layout, layoutOf, Placement, placeStack } from "./StackPlacement.ts"
-import { InfraError, type InfraNode, type ServiceNode, type Stack, type Worktree } from "./Stack.ts"
+import { InfraError, sharedStackKey, type Stack, type Worktree } from "./Stack.ts"
 import { Status } from "./Status.ts"
 import { changesUnder } from "./Watch.ts"
 
@@ -26,37 +27,11 @@ type PlacedStack = Effect.Success<ReturnType<typeof placeStack>>
 
 type Scene = { readonly layout: Layout; readonly placement: PlacedStack; readonly shared: SharedRun | undefined }
 
-type Pinned = { readonly own: ReadonlySet<string>; readonly started: ReadonlySet<string> }
-
 type ChangeWatch = {
   readonly session: Session
   readonly targets: ReadonlyArray<InputsTarget>
   readonly base: SubscriptionRef.SubscriptionRef<string>
 }
-
-const sharedKeyOf = (worktree: Worktree) => `${worktree.project}|${worktree.profile}`
-
-const targetsOf = (services: ReadonlyArray<ServiceNode>, infra: ReadonlyArray<InfraNode>): ReadonlyArray<InputsTarget> => [
-  ...services.map((service) => ({ name: service.name, kind: "service" as const })),
-  ...infra.map((node) => ({ name: node.spec.name, kind: "infra" as const }))
-]
-
-const ownedLongRunning = (services: ReadonlyArray<ServiceNode>, own: ReadonlySet<string>) =>
-  Array.filterMap(services, (service) => {
-    if (!isLongRunning(service)) return Result.failVoid
-
-    if (!own.has(service.name)) return Result.failVoid
-
-    return Result.succeed(service.name)
-  })
-
-const rootsOf = (services: ReadonlyArray<ServiceNode>, { own, started }: Pinned) =>
-  new Set([...ownedLongRunning(services, own), ...started])
-
-const newlyTouched = (touched: ReadonlySet<string>, before: ReadonlySet<string>) => [...touched].filter((name) => !before.has(name))
-
-const without = <A>(entries: Readonly<Record<string, A>>, key: string) =>
-  Object.fromEntries(Object.entries(entries).filter(([entry]) => entry !== key))
 
 export class Supervisor extends Context.Service<
   Supervisor,
@@ -85,8 +60,8 @@ export class Supervisor extends Context.Service<
       const sharedServices = yield* SharedServices
       const quietSleep = yield* QuietSleep
       const checkout = yield* SharedCheckout
-      const running = yield* Ref.make<Readonly<Record<string, Running>>>({})
-      const sharedRequests = yield* Ref.make<Readonly<Record<string, Running>>>({})
+      const running = yield* Ref.make<Record.ReadonlyRecord<string, Running>>({})
+      const sharedRequests = yield* Ref.make<Record.ReadonlyRecord<string, Running>>({})
 
       const pinNewlyTouched = (worktree: Worktree, names: ReadonlyArray<string>) =>
         Effect.forEach(
@@ -106,7 +81,10 @@ export class Supervisor extends Context.Service<
           const touched = yield* watch.session.touched(watch.targets, commit)
           const before = yield* Ref.getAndSet(seen, touched)
 
-          yield* pinNewlyTouched(worktree, newlyTouched(touched, before))
+          yield* pinNewlyTouched(
+            worktree,
+            [...touched].filter((name) => !before.has(name))
+          )
         }).pipe(Effect.catchCause((cause) => Effect.logWarning(`${worktree.id}: could not work out what changed`, cause)))
 
         yield* refresh
@@ -125,13 +103,13 @@ export class Supervisor extends Context.Service<
       })
 
       const followPins = (worktree: Worktree, { layout, placement }: Scene) =>
-        Stream.zipLatest(pins.changes({ id: worktree.id, kind: "own" }), pins.changes({ id: worktree.id, kind: "start" })).pipe(
+        pins.pinned(worktree.id).pipe(
           Stream.runForEach(
-            Effect.fnUntraced(function* ([own, started]: readonly [ReadonlySet<string>, ReadonlySet<string>]) {
+            Effect.fnUntraced(function* (pinned: Pinned.Pinned) {
               yield* placement.placeOwned(
-                ownedNames({ services: layout.services, pinned: own, sharedAcrossWorktrees: layout.sharedAcrossWorktrees })
+                ownedNames({ services: layout.services, pinned: pinned.own, sharedAcrossWorktrees: layout.sharedAcrossWorktrees })
               )
-              yield* placement.demand(rootsOf(layout.services, { own, started }))
+              yield* placement.demand(Pinned.roots(pinned, layout.services))
             })
           ),
           Effect.forkScoped
@@ -149,7 +127,7 @@ export class Supervisor extends Context.Service<
 
         yield* followChanges(worktree, {
           session: yield* changes.session(stack.inputs, worktree),
-          targets: targetsOf(layout.services, ownInfra),
+          targets: inputsTargetsOf(layout.services, ownInfra),
           base: scene.shared.base
         })
       })
@@ -206,7 +184,7 @@ export class Supervisor extends Context.Service<
       const trackRunning = Effect.fnUntraced(function* ({ stack, worktree }: StackRun) {
         yield* Effect.addFinalizer(() => env.forget(worktree.id))
         yield* Ref.update(running, (all) => ({ ...all, [worktree.id]: { stack, worktree } }))
-        yield* Effect.addFinalizer(() => Ref.update(running, (all) => without(all, worktree.id)))
+        yield* Effect.addFinalizer(() => Ref.update(running, Record.remove(worktree.id)))
       })
 
       const sharedRunFor = ({ stack, worktree, mode }: StackRun): Effect.Effect<SharedRun | undefined, InfraError, Scope.Scope> => {
@@ -273,8 +251,8 @@ export class Supervisor extends Context.Service<
       const sharedRuns = yield* RcMap.make({ lookup: startShared, idleTimeToLive: "1 minute" })
 
       const joinShared = (request: Running) =>
-        Ref.update(sharedRequests, (all) => ({ ...all, [sharedKeyOf(request.worktree)]: request })).pipe(
-          Effect.andThen(RcMap.get(sharedRuns, sharedKeyOf(request.worktree)))
+        Ref.update(sharedRequests, (all) => ({ ...all, [sharedStackKey(request.worktree)]: request })).pipe(
+          Effect.andThen(RcMap.get(sharedRuns, sharedStackKey(request.worktree)))
         )
 
       const restartAllIn = Effect.fnUntraced(function* (sharedId: WorktreeId) {
@@ -294,7 +272,7 @@ export class Supervisor extends Context.Service<
 
         const shared = checkout.worktreeOf(entry.worktree)
         const commit = yield* checkout.moveTo(entry.worktree, sharing.ref)
-        const sharedRun = yield* RcMap.get(sharedRuns, sharedKeyOf(entry.worktree)).pipe(Effect.scoped)
+        const sharedRun = yield* RcMap.get(sharedRuns, sharedStackKey(entry.worktree)).pipe(Effect.scoped)
 
         yield* SubscriptionRef.set(sharedRun.base, commit)
         yield* restartAllIn(shared.id)
