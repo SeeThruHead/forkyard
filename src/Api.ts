@@ -95,8 +95,8 @@ export const layer = (options: { readonly dashboardUrl: string }) =>
               ...(pending ? { pendingVersion: pending } : {})
             }))
           ),
-        InfraAction: ({ id, infra: name, action }) =>
-          supervisor.infraAction(id, name, action).pipe(Effect.mapError((error) => new ForkyardError({ message: error.message })))
+        InfraAction: ({ id, infra, action }) =>
+          supervisor.infraAction({ id, infra, action }).pipe(Effect.mapError((error) => new ForkyardError({ message: error.message })))
       })
     })
   )
