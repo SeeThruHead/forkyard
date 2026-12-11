@@ -1,3 +1,4 @@
+import { Array } from "effect"
 import { useStdin, useStdout } from "ink"
 import { useEffect } from "react"
 
@@ -52,11 +53,18 @@ export const useMouse = (onMouse: (event: Mouse) => void) => {
   })
 }
 
+const widthOf = (button: Button) => [...button.label].length
+
 export const place = (buttons: ReadonlyArray<Button>): ReadonlyArray<PlacedButton> =>
-  buttons.reduce<ReadonlyArray<PlacedButton>>((placed, button) => {
-    const from = (placed.at(-1)?.to ?? 0) + 2
-    return [...placed, { ...button, from, to: from + [...button.label].length - 1 }]
-  }, [])
+  Array.zipWith(
+    buttons,
+    Array.scan(buttons, 2, (from, button) => from + widthOf(button) + 1),
+    (button, from) => ({
+      ...button,
+      from,
+      to: from + widthOf(button) - 1
+    })
+  )
 
 export const clickedButton = (buttons: ReadonlyArray<PlacedButton>, x: number) =>
   buttons.find((button) => x >= button.from && x <= button.to)

@@ -112,10 +112,137 @@ const noGenWrapper = {
   }
 }
 
+const keyName = (key) => (key?.type === "Identifier" ? key.name : key?.value)
+
+const isTagRead = (node) => node?.type === "MemberExpression" && !node.computed && propertyName(node) === "_tag"
+
+const comparisons = ["===", "!==", "==", "!="]
+
+const noHandWrittenTag = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Tagged values come from one definition (Schema.TaggedUnion, Schema.TaggedStruct or Data.TaggedEnum) and are branched on with its exhaustive match"
+    }
+  },
+  create: (context) => ({
+    Property: (node) => {
+      if (node.parent?.type !== "ObjectExpression") return
+      if (keyName(node.key) === "_tag")
+        context.report({
+          node,
+          message:
+            "Do not write _tag by hand. Build the value with its union's constructor (cases.X.make, or the Data.taggedEnum constructor)."
+        })
+    },
+    TSPropertySignature: (node) => {
+      if (keyName(node.key) === "_tag")
+        context.report({
+          node,
+          message: "Do not declare a _tag field by hand. Define the union once with Schema.TaggedUnion or Data.TaggedEnum."
+        })
+    },
+    BinaryExpression: (node) => {
+      if (!comparisons.includes(node.operator)) return
+      if (isTagRead(node.left) || isTagRead(node.right))
+        context.report({
+          node,
+          message: "Do not compare _tag. Use the union's exhaustive match ($match, .match) so a new variant is a compile error here."
+        })
+    },
+    SwitchStatement: (node) => {
+      if (isTagRead(node.discriminant))
+        context.report({
+          node,
+          message: "Do not switch on _tag. Use the union's exhaustive match ($match, .match) so a new variant is a compile error here."
+        })
+    }
+  })
+}
+
+const isMethodCall = (node, name) =>
+  node?.type === "CallExpression" && node.callee.type === "MemberExpression" && propertyName(node.callee) === name
+
+const noFilterMap = {
+  meta: {
+    type: "suggestion",
+    docs: { description: "A filter followed by a map is one Array.filterMap" }
+  },
+  create: (context) => ({
+    CallExpression: (node) => {
+      if (!isMethodCall(node, "map")) return
+      if (isMethodCall(node.callee.object, "filter"))
+        context.report({
+          node,
+          message: "Write .filter(...).map(...) as Array.filterMap(items, (item) => keep ? Result.succeed(value) : Result.failVoid)."
+        })
+    }
+  })
+}
+
+const returnedValues = (fn) => {
+  if (fn.body.type !== "BlockStatement") return [fn.body]
+  return fn.body.body.flatMap((statement) => (statement.type === "ReturnStatement" ? [statement.argument] : []))
+}
+
+const spreadsName = (node, name) => {
+  if (!["ObjectExpression", "ArrayExpression"].includes(node?.type)) return false
+  const items = node.type === "ObjectExpression" ? node.properties : node.elements
+  return items.some((item) => item?.type === "SpreadElement" && item.argument.type === "Identifier" && item.argument.name === name)
+}
+
+const unwrapped = (node) => (node?.type === "ParenthesizedExpression" ? node.expression : node)
+
+const noAccumulatingSpread = {
+  meta: {
+    type: "suggestion",
+    docs: { description: "A reduce does not copy its accumulator into a new object or array on every step" }
+  },
+  create: (context) => ({
+    CallExpression: (node) => {
+      if (!isMethodCall(node, "reduce")) return
+      const [reducer] = node.arguments
+      if (!["ArrowFunctionExpression", "FunctionExpression"].includes(reducer?.type)) return
+      const accumulator = reducer.params[0]
+      if (accumulator?.type !== "Identifier") return
+      if (returnedValues(reducer).some((value) => spreadsName(unwrapped(value), accumulator.name)))
+        context.report({
+          node,
+          message:
+            "Spreading the accumulator copies everything so far on each step. Merge records with Record.union (or mergeEnvs), build arrays with map, flatMap or Array.scan, and group with Array.groupBy."
+        })
+    }
+  })
+}
+
+const isWideType = (type) => ["TSUnknownKeyword", "TSAnyKeyword"].includes(type?.type)
+
+const noDoubleCast = {
+  meta: {
+    type: "problem",
+    docs: { description: "A value is not cast through unknown or any; mint branded values with Schema.brand" }
+  },
+  create: (context) => ({
+    TSAsExpression: (node) => {
+      if (node.expression.type !== "TSAsExpression") return
+      if (isWideType(node.expression.typeAnnotation))
+        context.report({
+          node,
+          message: "Casting through unknown or any accepts anything. Make the value with a schema (Schema.brand and its make) instead."
+        })
+    }
+  })
+}
+
 export default {
   meta: { name: "forkyard" },
   rules: {
     "scoped-processes": scopedProcesses,
-    "no-gen-wrapper": noGenWrapper
+    "no-gen-wrapper": noGenWrapper,
+    "no-hand-written-tag": noHandWrittenTag,
+    "no-filter-map": noFilterMap,
+    "no-accumulating-spread": noAccumulatingSpread,
+    "no-double-cast": noDoubleCast
   }
 }

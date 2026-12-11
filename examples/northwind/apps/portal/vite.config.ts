@@ -1,7 +1,7 @@
 import { defineConfig } from "vite"
 
 const frontendKeys = ["REACT_APP_API_URL", "GRAPH_URL", "IMAGE_API_URL", "FLAGS_BASE_URL", "SIGN_IN_URL", "BILLING_API_URL"]
-const frontendEnv = Object.fromEntries(frontendKeys.filter((key) => process.env[key] !== undefined).map((key) => [key, process.env[key]]))
+const frontendEnv = Object.fromEntries(frontendKeys.flatMap((key) => (process.env[key] === undefined ? [] : [[key, process.env[key]]])))
 
 export default defineConfig({
   define: { "process.env": frontendEnv },

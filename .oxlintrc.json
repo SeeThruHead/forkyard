@@ -22,7 +22,11 @@
     "no-param-reassign": "error",
     "no-else-return": "error",
     "typescript/consistent-type-definitions": ["error", "type"],
-    "forkyard/no-gen-wrapper": "warn"
+    "forkyard/no-gen-wrapper": "warn",
+    "forkyard/no-hand-written-tag": "error",
+    "forkyard/no-filter-map": "error",
+    "forkyard/no-accumulating-spread": "error",
+    "forkyard/no-double-cast": "error"
   },
   "overrides": [
     {

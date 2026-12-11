@@ -2,6 +2,10 @@
   "jsPlugins": ["../../lint/forkyard.js"],
   "rules": {
     "forkyard/scoped-processes": "error",
-    "forkyard/no-gen-wrapper": "warn"
+    "forkyard/no-gen-wrapper": "warn",
+    "forkyard/no-hand-written-tag": "error",
+    "forkyard/no-filter-map": "error",
+    "forkyard/no-double-cast": "error",
+    "forkyard/no-accumulating-spread": "error"
   }
 }
