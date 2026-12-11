@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "runner": "vitest",
+  "outDir": "test/tear/regressions",
+  "pins": [
+    {
+      "id": "forkyard-quiet-sleep-assert-sleeps-only-after-quiet-vfbcva",
+      "kind": "property",
+      "file": "test/tear/quiet-sleep.tear.ts",
+      "token": "tpbt1_VFBCVAEBu4nA6Ieb614HAAAFAAAAAAAABQAAAAAAAAUAAAAAAAEFAAAAAAACBQAAAAAABAUAAAAAAAAFAAAAACrFz3g"
+    },
+    {
+      "id": "forkyard-quiet-sleep-assert-sleeps-only-after-quiet-served-between-polls",
+      "kind": "property",
+      "file": "test/tear/quiet-sleep.tear.ts",
+      "token": "tpbt1_VFBCVAEBiNG5fHetNF0HAAAFAAAAAAACBQAAAAAAAAUAAAAAAAEFAAAAAAAEBQAAAAAAAAUAAAAAAAAFAAAAAPTgrjU"
+    }
+  ]
+}

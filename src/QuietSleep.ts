@@ -22,7 +22,10 @@ const make = Effect.gen(function* () {
   const wakeOnRequest = ({ worktree, service }: Target) => {
     if (!isRouted(service.exposure)) return Effect.void
 
-    return waker.sleepUntilRequested(hostOf(worktree, service.name), pins.pin({ id: worktree.id, kind: "start" }, service.name))
+    const host = hostOf(worktree, service.name)
+    const wake = activity.woken(host).pipe(Effect.andThen(pins.pin({ id: worktree.id, kind: "start" }, service.name)))
+
+    return waker.sleepUntilRequested(host, wake)
   }
 
   const putToSleep = ({ worktree, service }: Target, after: Duration.Input) =>

@@ -15,6 +15,7 @@
     "examples/architectures/**",
     "examples/checks/**",
     "test/lint/**",
+    "test/tear/regressions/**",
     "lint/vendor/**"
   ],
   "rules": {

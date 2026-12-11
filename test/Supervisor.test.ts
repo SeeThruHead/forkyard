@@ -134,6 +134,8 @@ const askFor = (host: string, port: number) =>
 
 const timePassing = TestClock.adjust("1 second").pipe(Effect.andThen(TestClock.withLive(Effect.sleep("20 millis"))), Effect.forever)
 
+const settled = TestClock.withLive(Effect.sleep("100 millis"))
+
 const answeredAsTimePasses = (request: Fiber.Fiber<void>) => Effect.raceFirst(Fiber.join(request), timePassing)
 
 describe("supervisor journeys", () => {
@@ -177,6 +179,33 @@ describe("supervisor journeys", () => {
       yield* answeredAsTimePasses(request)
 
       expect(table.filter((process) => process.service === "web").length).toBe(2)
+    }).pipe(Effect.scoped, Effect.provide(daemon("")))
+  )
+
+  it.effect("a service woken by a request stays up while its traffic counter has not moved yet", () =>
+    Effect.gen(function* () {
+      const { worktree, sharedRoot } = yield* Checkout
+      const supervisor = yield* Supervisor
+      const processes = yield* Processes
+      const router = yield* Router
+      const webHost = hostOf(worktree, "web")
+
+      yield* supervisor.run(stack, worktree).pipe(Effect.forkScoped)
+      yield* supervisor.start(worktree.id, ServiceName.make("web"))
+      yield* processes.until(Array.some(running("web", sharedRoot)))
+
+      yield* TestClock.adjust("21 minutes")
+      yield* processes.until(Array.every((process) => !runningAnywhere("web")(process)))
+
+      const wakerRoute = yield* Effect.fromNullishOr((yield* router.routes)[webHost])
+
+      yield* askFor(webHost, wakerRoute.port).pipe(Effect.forkScoped, Effect.flatMap(answeredAsTimePasses))
+      yield* TestClock.adjust("2 minutes")
+      yield* settled
+
+      const table = yield* processes.table
+
+      expect(table.filter(running("web", sharedRoot)).length).toBe(1)
     }).pipe(Effect.scoped, Effect.provide(daemon("")))
   )
 })

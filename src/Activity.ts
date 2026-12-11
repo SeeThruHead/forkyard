@@ -1,5 +1,5 @@
 import { NodeHttpClient } from "@effect/platform-node"
-import { Array, Clock, Context, Effect, Layer, Record, Result, Schedule, SubscriptionRef } from "effect"
+import { Array, Clock, Context, Effect, Layer, Predicate, Record, Ref, Result, Schedule, SubscriptionRef } from "effect"
 import { HttpClient, HttpClientRequest } from "effect/http"
 import { ProxyAddress } from "./ProxyAddress.ts"
 import { routeId } from "./Router.ts"
@@ -42,10 +42,17 @@ const advance =
       })
     )
 
+const latestOf = (times: ReadonlyArray<number | undefined>) => {
+  const known = times.filter(Predicate.isNumber)
+
+  return known.length === 0 ? undefined : Math.max(...known)
+}
+
 export class Activity extends Context.Service<
   Activity,
   {
     readonly quietFor: (host: string) => Effect.Effect<number | undefined>
+    readonly woken: (host: string) => Effect.Effect<void>
   }
 >()("forkyard/Activity") {
   static readonly layer = Layer.effect(
@@ -54,6 +61,7 @@ export class Activity extends Context.Service<
       const proxy = yield* ProxyAddress
       const http = (yield* HttpClient.HttpClient).pipe(HttpClient.filterStatusOk)
       const seen = yield* SubscriptionRef.make<Record.ReadonlyRecord<string, Seen>>({})
+      const wokenAt = yield* Ref.make<Record.ReadonlyRecord<string, number>>({})
 
       const routeCounts = http
         .execute(HttpClientRequest.get(`http://127.0.0.1:${proxy.port}/metrics`, { headers: { host: proxy.metricsHost } }))
@@ -72,16 +80,20 @@ export class Activity extends Context.Service<
 
       yield* poll.pipe(Effect.repeat(Schedule.spaced("30 seconds")), Effect.forkScoped)
 
-      const quietFor = (host: string) =>
-        Effect.all([SubscriptionRef.get(seen), Clock.currentTimeMillis]).pipe(
-          Effect.map(([all, now]) => {
-            const last = all[routeId(host)]
+      const woken = (host: string) =>
+        Effect.flatMap(Clock.currentTimeMillis, (now) => Ref.update(wokenAt, (all) => ({ ...all, [routeId(host)]: now })))
 
-            return last ? now - last.since : undefined
-          })
+      const lastActive = (route: string) =>
+        Effect.all([SubscriptionRef.get(seen), Ref.get(wokenAt)]).pipe(
+          Effect.map(([counted, wakes]) => latestOf([counted[route]?.since, wakes[route]]))
         )
 
-      return Activity.of({ quietFor })
+      const quietFor = (host: string) =>
+        Effect.all([poll.pipe(Effect.andThen(lastActive(routeId(host)))), Clock.currentTimeMillis]).pipe(
+          Effect.map(([last, now]) => (last === undefined ? undefined : now - last))
+        )
+
+      return Activity.of({ quietFor, woken })
     })
   ).pipe(Layer.provide(NodeHttpClient.layerNodeHttp))
 }
