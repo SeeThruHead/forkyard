@@ -246,7 +246,8 @@ export class Proc extends Context.Service<
           span: Tracer.Span,
           logged: Deferred.Deferred<void>
         ) {
-          const logger = spawn.telemetry && options.otlpUrl ? yield* processLogger(spawn, run, options.otlpUrl) : undefined
+          const otlpUrl = spawn.telemetry ? options.otlpUrl : undefined
+          const logger = otlpUrl ? yield* processLogger(spawn, run, otlpUrl) : undefined
           const exported = exportLine(logger)
           const readyCheck = signalReadyLine(spawn, logged)
           const onLine = ({ entry }: Numbered) => Effect.all([exported(entry), readyCheck(entry)], { discard: true })

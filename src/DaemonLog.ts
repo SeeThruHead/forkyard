@@ -5,13 +5,12 @@ const keep = 1000
 
 const messageOf = (message: unknown) => Array.ensure(message).map(String).join(" ")
 
+const hasFailure = (cause: Cause.Cause<unknown>) => Cause.hasFails(cause) || Cause.hasDies(cause)
+
 const lineOf = (options: Logger.Options<unknown>): DaemonLine => ({
   at: options.date.getTime(),
   level: options.logLevel,
-  message:
-    Cause.hasFails(options.cause) || Cause.hasDies(options.cause)
-      ? `${messageOf(options.message)} ${Cause.pretty(options.cause)}`
-      : messageOf(options.message)
+  message: hasFailure(options.cause) ? `${messageOf(options.message)} ${Cause.pretty(options.cause)}` : messageOf(options.message)
 })
 
 export class DaemonLog extends Context.Service<

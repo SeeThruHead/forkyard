@@ -484,9 +484,11 @@ const program = Effect.gen(function* () {
     Effect.tryPromise(() => fetch(`${url("image-api", id)}/images/banner.svg`).then((response) => response.text()))
   )
 
+  const [mainBanner = "", featureBanner = ""] = banners
+
   yield* check(
     "the shared object store keeps each branch's objects apart (bucket per branch from env)",
-    banners[0]!.includes("image-api on main") && banners[1]!.includes("image-api on feat-gift-cards")
+    mainBanner.includes("image-api on main") && featureBanner.includes("image-api on feat-gift-cards")
   )
   const skuCounts: any = yield* Effect.forEach(nwIds, (id) => getJson(`${url("core-api", id)}/skus`))
   yield* check("one shared catalog serves both branches", skuCounts[0].length === skuCounts[1].length && skuCounts[0].length > 0)
@@ -506,7 +508,7 @@ const program = Effect.gen(function* () {
   ] as const
 
   const allowed = yield* Effect.forEach(corsCases, ([service, path, app]) =>
-    allowOrigin(`${url(service, nwFeat)}${path}`, url(app, nwFeat))
+    allowOrigin(`${url(service, nwFeat)}${path}`, url(app, nwFeat)).pipe(Effect.map((origin) => ({ origin, expected: url(app, nwFeat) })))
   )
 
   const crossBranch = yield* Effect.forEach(corsCases, ([service, path, app]) =>
@@ -516,7 +518,7 @@ const program = Effect.gen(function* () {
   const foreign = yield* allowOrigin(`${url("core-api", nwFeat)}/orders`, "http://evil.example")
   yield* check(
     "CORS allows each API's own branch apps",
-    allowed.every((origin, index) => origin === url(corsCases[index]![2], nwFeat)),
+    allowed.every(({ origin, expected }) => origin === expected),
     `${allowed.length} cases`
   )
   yield* check(
@@ -552,8 +554,10 @@ const program = Effect.gen(function* () {
   )
   yield* check("other branches' api untouched", others(before).join() === others(after).join())
   const runs = yield* forkyard.Runs({ owner: ownerOfWorktree(wt("fix-checkout.storefront")), service: "api" })
-  const previous = yield* forkyard.RunLog({ runId: runs[1]!.id }).pipe(Stream.runCollect)
-  yield* check("previous run's log still readable", runs.length >= 2 && previous.length > 0, `run #${runs[1]?.n}: ${previous.length} lines`)
+  const [, previousRun] = runs
+  const previous = previousRun ? yield* forkyard.RunLog({ runId: previousRun.id }).pipe(Stream.runCollect) : []
+
+  yield* check("previous run's log still readable", previous.length > 0, `run #${previousRun?.n}: ${previous.length} lines`)
 
   const telemetryChecks = Effect.fnUntraced(function* (mapleUrl: string) {
     yield* step("12. telemetry: everything above landed in Maple")

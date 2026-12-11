@@ -275,9 +275,9 @@ const infraCommand = Command.make("infra", { infra: infraArgument, action: actio
   Effect.gen(function* () {
     const forkyard = yield* ForkyardClient
     const worktree = yield* runningHere()
-    const result = yield* forkyard.InfraAction({ id: worktree.id, infra: InfraName.make(infra), action })
+    const report = yield* forkyard.InfraAction({ id: worktree.id, infra: InfraName.make(infra), action })
 
-    yield* Console.log(result)
+    yield* Console.log(report)
   }).pipe(Effect.scoped, Effect.provide(client))
 ).pipe(Command.withDescription("Run an action on this worktree's infra, e.g. forkyard infra postgres refresh-golden"))
 
@@ -357,6 +357,8 @@ const messageOf = (error: unknown): string => {
 const shownByTheCli = (cause: Cause.Cause<unknown>) =>
   Option.exists(Cause.findErrorOption(cause), (error) => error instanceof CliError.ShowHelp)
 
+const alreadyShown = (cause: Cause.Cause<unknown>) => Cause.hasInterruptsOnly(cause) || shownByTheCli(cause)
+
 const report = (cause: Cause.Cause<unknown>) =>
   Option.match(Cause.findErrorOption(cause).pipe(Option.map(messageOf), Option.filter(Boolean)), {
     onNone: () => Console.error(Cause.pretty(cause)),
@@ -371,7 +373,7 @@ if (unsupported) {
 } else {
   forkyard.pipe(
     Command.run({ version: packageVersion }),
-    Effect.tapCause((cause) => (Cause.hasInterruptsOnly(cause) || shownByTheCli(cause) ? Effect.void : report(cause))),
+    Effect.tapCause((cause) => (alreadyShown(cause) ? Effect.void : report(cause))),
     Effect.provide(NodeServices.layer),
     Effect.provide(osLayer),
     NodeRuntime.runMain({ disableErrorReporting: true })

@@ -272,7 +272,8 @@ const allSteps: ReadonlyArray<Step> = [...steps, telemetryStep]
 
 export const Tour = ({ snapshot, step }: { readonly snapshot: Snapshot; readonly step: number }) => {
   const index = Math.min(Math.max(step, 1), allSteps.length) - 1
-  const current = allSteps[index]!
+  const current = allSteps[index] ?? telemetryStep
+  const next = allSteps[index + 1]
 
   const context: Context = {
     snapshot,
@@ -303,9 +304,9 @@ export const Tour = ({ snapshot, step }: { readonly snapshot: Snapshot; readonly
               Back
             </a>
           ) : null}{" "}
-          {index < allSteps.length - 1 ? (
+          {next ? (
             <a className="btn" href={`#/tour/${index + 2}`}>
-              Next: {allSteps[index + 1]!.title}
+              Next: {next.title}
             </a>
           ) : null}
         </p>

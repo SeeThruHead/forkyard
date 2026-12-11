@@ -48,7 +48,11 @@ const createDelivery = async (request: IncomingMessage) => {
     String(body.address ?? "1 Main St")
   ])
 
-  const id = rows[0]!.id
+  const [inserted] = rows
+
+  if (!inserted) throw new Error("inserting a delivery returned no row")
+
+  const id = inserted.id
   await temporal.workflow.start("dispatchDelivery", { taskQueue: queues.dispatch, workflowId: `delivery-${id}`, args: [id] })
 
   return { id, workflowId: `delivery-${id}` }

@@ -18,6 +18,12 @@ const fixedPort = /\b(localhost|127\.0\.0\.1|0\.0\.0\.0):\d{2,5}\b/
 
 const redact = (value: string) => (value.length <= 4 ? "****" : `${value.slice(0, 2)}****${value.slice(-2)}`)
 
+const wasReplaced = (before: string | undefined, value: string): before is string => {
+  if (before === undefined) return false
+
+  return before !== value
+}
+
 const warningFor = (key: string, value: string) =>
   fixedPort.test(value) ? `${key} points at a fixed port. Map it in forkyard.config.ts so each worktree gets its own.` : undefined
 
@@ -81,7 +87,7 @@ export const mergeEnv = (sourced: SourcedEnv, pristine: SourcedEnv, ownedEnv: Ow
     const sensitive = (fromSource?.sensitive ?? false) || looksSensitive(key)
     const value = mine?.value ?? fromSource?.value ?? ""
     const before = pristine[key]?.value
-    const replaced = before !== undefined && before !== value ? { replaced: sensitive ? redact(before) : before } : {}
+    const replaced = wasReplaced(before, value) ? { replaced: sensitive ? redact(before) : before } : {}
 
     if (mine) return { key, value, sensitive, source: mine.source, ...replaced }
 

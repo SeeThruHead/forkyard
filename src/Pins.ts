@@ -10,8 +10,19 @@ type PinRow = typeof PinRow.Type
 
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(PinRow))
 
-const namesIn = (rows: ReadonlyArray<PinRow>, id: WorktreeId, kind: PinKind): ReadonlySet<string> =>
-  new Set(Array.filterMap(rows, (row) => (row.worktree === id && row.kind === kind ? Result.succeed(row.service) : Result.failVoid)))
+type PinScope = { readonly id: WorktreeId; readonly kind: PinKind }
+
+const pinnedName =
+  ({ id, kind }: PinScope) =>
+  (row: PinRow) => {
+    if (row.worktree !== id) return Result.failVoid
+
+    if (row.kind !== kind) return Result.failVoid
+
+    return Result.succeed(row.service)
+  }
+
+const namesIn = (rows: ReadonlyArray<PinRow>, scope: PinScope): ReadonlySet<string> => new Set(Array.filterMap(rows, pinnedName(scope)))
 
 const sameNames = (a: ReadonlySet<string>, b: ReadonlySet<string>) => a.size === b.size && [...a].every((name) => b.has(name))
 
@@ -43,7 +54,7 @@ export class Pins extends Context.Service<
 
       const changes = (id: WorktreeId, kind: PinKind) =>
         SubscriptionRef.changes(state).pipe(
-          Stream.map((rows) => namesIn(rows, id, kind)),
+          Stream.map((rows) => namesIn(rows, { id, kind })),
           Stream.changesWith(sameNames)
         )
 

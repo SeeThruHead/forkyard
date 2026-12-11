@@ -30,11 +30,19 @@ export const traefikConfig = (routes: Readonly<Record<string, Route>>, upstreamH
 const hostsBegin = "# forkyard begin: names for running worktrees, managed by forkyard"
 const hostsEnd = "# forkyard end"
 
-export const withHostsBlock = (content: string, hosts: ReadonlyArray<string>) => {
+const outsideHostsBlock = (content: string) => {
   const start = content.indexOf(hostsBegin)
   const end = content.indexOf(hostsEnd)
-  const outside = start === -1 || end === -1 ? content : content.slice(0, start) + content.slice(end + hostsEnd.length)
-  const base = outside.replace(/\n+$/, "")
+
+  if (start === -1) return content
+
+  if (end === -1) return content
+
+  return content.slice(0, start) + content.slice(end + hostsEnd.length)
+}
+
+export const withHostsBlock = (content: string, hosts: ReadonlyArray<string>) => {
+  const base = outsideHostsBlock(content).replace(/\n+$/, "")
 
   if (hosts.length === 0) return `${base}\n`
 

@@ -43,11 +43,7 @@ const sharedInfra = (worktrees: ReadonlyArray<WorktreeView>) => {
     )
   )
 
-  return [...new Set(all.map((item) => item.key))].map((key) => {
-    const users = all.filter((item) => item.key === key)
-
-    return { ...users[0]!, users: users.length }
-  })
+  return Object.values(Array.groupBy(all, (item) => item.key)).map((users) => ({ ...users[0], users: users.length }))
 }
 
 const repoTone = (failed: number, busy: number) => {
@@ -245,8 +241,8 @@ const Repo = ({
 }
 
 const DaemonLog = () => {
-  const result = useAtomValue(daemonLogAtom)
-  const lines = AsyncResult.isSuccess(result) ? result.value : []
+  const daemonLog = useAtomValue(daemonLogAtom)
+  const lines = AsyncResult.isSuccess(daemonLog) ? daemonLog.value : []
 
   return (
     <pre className="logview">

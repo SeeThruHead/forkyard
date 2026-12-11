@@ -27,12 +27,29 @@ const unknownDependencies = (nodes: ReadonlyArray<Node>) => {
   ])
 }
 
+type Edge = { readonly from: string; readonly to: string }
+
+const edgesOf = (nodes: ReadonlyArray<Node>): ReadonlyArray<Edge> =>
+  nodes.flatMap((node) => dependencies(node).map((dep) => ({ from: dep, to: nodeName(node) })))
+
+const indexedEdge = (index: ReadonlyMap<string, Graph.NodeIndex>, { from, to }: Edge) => {
+  const source = index.get(from)
+  const target = index.get(to)
+
+  if (source === undefined) return []
+
+  if (target === undefined) return []
+
+  return [[source, target] as const]
+}
+
 const dependencyGraph = (nodes: ReadonlyArray<Node>) =>
   Graph.directed<string, "needs">((mutable) => {
     const index = new Map(nodes.map((node) => [nodeName(node), Graph.addNode(mutable, nodeName(node))] as const))
-    nodes.forEach((node) =>
-      dependencies(node).forEach((dep) => Graph.addEdge(mutable, index.get(dep)!, index.get(nodeName(node))!, "needs"))
-    )
+
+    edgesOf(nodes)
+      .flatMap((edge) => indexedEdge(index, edge))
+      .forEach(([source, target]) => Graph.addEdge(mutable, source, target, "needs"))
   })
 
 const cyclePath = (graph: Graph.DirectedGraph<string, "needs">) =>

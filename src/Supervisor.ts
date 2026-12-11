@@ -42,7 +42,13 @@ const targetsOf = (services: ReadonlyArray<ServiceNode>, infra: ReadonlyArray<In
 ]
 
 const ownedLongRunning = (services: ReadonlyArray<ServiceNode>, own: ReadonlySet<string>) =>
-  Array.filterMap(services, (service) => (isLongRunning(service) && own.has(service.name) ? Result.succeed(service.name) : Result.failVoid))
+  Array.filterMap(services, (service) => {
+    if (!isLongRunning(service)) return Result.failVoid
+
+    if (!own.has(service.name)) return Result.failVoid
+
+    return Result.succeed(service.name)
+  })
 
 const rootsOf = (services: ReadonlyArray<ServiceNode>, { own, started }: Pinned) =>
   new Set([...ownedLongRunning(services, own), ...started])

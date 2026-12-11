@@ -1,4 +1,5 @@
 import { Box, Text, useInput } from "ink"
+import { isQuit } from "./Keys.ts"
 import { useState } from "react"
 import { ButtonBar } from "./ButtonBar.tsx"
 import { clickedButton, isClick, isMouseInput, type Mouse, place, useMouse } from "./Mouse.ts"
@@ -43,7 +44,7 @@ export const NotRunning = ({ root, branch, rows, onStart, onBack, onQuit }: Prop
   useInput((input, key) => {
     if (isMouseInput(input)) return
 
-    if (input === "q" || (key.ctrl && input === "c")) return onQuit()
+    if (isQuit(input, key)) return onQuit()
 
     if (key.return) return start()
 

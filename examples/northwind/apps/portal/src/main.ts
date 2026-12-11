@@ -2,7 +2,14 @@ type Event = { readonly step: string; readonly by: string }
 
 type Order = { readonly id: number; readonly sku: string; readonly status: string; readonly events: ReadonlyArray<Event> }
 
-const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!
+const $ = <T extends HTMLElement>(selector: string) => {
+  const found = document.querySelector<T>(selector)
+
+  if (!found) throw new Error(`index.html has no ${selector}`)
+
+  return found
+}
+
 const json = (url: string, init?: RequestInit) => fetch(url, init).then((response) => response.json())
 const api = String(process.env.REACT_APP_API_URL)
 const graph = String(process.env.GRAPH_URL)

@@ -22,7 +22,11 @@ serve("billing-api", Number(process.env.PORT ?? 3100), {
     if (!internalSecretOk(request)) return ok({ error: "bad internal secret" }, 401)
     const { orderId } = await readJson(request)
     const { rows } = await db.query<{ id: number }>("INSERT INTO charges (order_id, amount) VALUES ($1, 14.00) RETURNING id", [orderId])
-    const chargeId = rows[0]!.id
+    const [inserted] = rows
+
+    if (!inserted) throw new Error("inserting a charge returned no row")
+
+    const chargeId = inserted.id
     await temporal.workflow.start("chargeOrder", { taskQueue: "billing", workflowId: `charge-${chargeId}`, args: [chargeId, orderId] })
 
     return ok({ chargeId }, 201)

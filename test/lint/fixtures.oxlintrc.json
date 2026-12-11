@@ -8,6 +8,8 @@
     "forkyard/no-double-cast": "error",
     "forkyard/no-in-guard": "error",
     "forkyard/no-nested-if": "error",
+    "forkyard/no-mixed-conditions": "error",
+    "typescript/no-non-null-assertion": "error",
     "forkyard/no-accumulating-spread": "error"
   }
 }

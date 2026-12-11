@@ -1,4 +1,5 @@
 import { Box, Text, useInput } from "ink"
+import { isQuit } from "./Keys.ts"
 import { Array, Data, Result } from "effect"
 import { useState } from "react"
 import type { WorktreeId } from "../src/Ids.ts"
@@ -243,11 +244,7 @@ const sharedInfra = (worktrees: ReadonlyArray<WorktreeView>) => {
 
   const keyOf = (item: (typeof all)[number]) => `${item.name}|${infraInstance(item.view)}`
 
-  return [...new Set(all.map(keyOf))].map((key) => {
-    const users = all.filter((item) => keyOf(item) === key)
-
-    return { ...users[0]!, users: users.length }
-  })
+  return Object.values(Array.groupBy(all, keyOf)).map((users) => ({ ...users[0], users: users.length }))
 }
 
 export const Home = ({ snapshot, usage, daemon, rows, onOpen, onStop, onDashboard, onQuit }: Props) => {
@@ -329,7 +326,7 @@ export const Home = ({ snapshot, usage, daemon, rows, onOpen, onStop, onDashboar
   useInput((input, key) => {
     if (isMouseInput(input)) return
 
-    if (input === "q" || (key.ctrl && input === "c")) return onQuit()
+    if (isQuit(input, key)) return onQuit()
 
     if (key.upArrow || input === "k") return move(-1)
 

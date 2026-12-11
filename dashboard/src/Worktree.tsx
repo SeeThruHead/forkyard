@@ -137,10 +137,18 @@ const RunPicker = ({
 }) => {
   const runs = resultLines(useAtomValue(runsAtom(runsKey(owner, service, version))))
 
-  if (runs.length === 0) return null
+  const [latest] = runs
+
+  if (!latest) return null
+
+  const pick = (value: string) => {
+    const picked = runs.find((run) => String(run.id) === value)
+
+    if (picked) onPick(picked.id)
+  }
 
   return (
-    <select value={current ?? runs[0]!.id} onChange={(event) => onPick(runs.find((run) => String(run.id) === event.target.value)!.id)}>
+    <select value={current ?? latest.id} onChange={(event) => pick(event.target.value)}>
       {runs.map((run) => (
         <option key={run.id} value={run.id}>
           run #{run.n} · {runLabel(run)}

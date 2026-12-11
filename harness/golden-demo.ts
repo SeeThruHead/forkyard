@@ -11,11 +11,11 @@ const onDatabase = <A, E>(database: string, effect: Effect.Effect<A, E, SqlClien
 
 const timed = Effect.fn("timed")(function* <A, E, R>(label: string, effect: Effect.Effect<A, E, R>) {
   const start = yield* Clock.currentTimeMillis
-  const result = yield* effect
+  const value = yield* effect
 
   yield* Console.log(`    ${label}: ${(yield* Clock.currentTimeMillis) - start} ms`)
 
-  return result
+  return value
 })
 
 const columns = (database: string) =>

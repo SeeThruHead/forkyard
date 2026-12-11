@@ -25,17 +25,28 @@ const idOf = (dependency: typeof Dependency.Type) => (Predicate.isString(depende
 
 const dependenciesOf = (project: Project) => (project.config?.dependsOn ?? []).map(idOf)
 
-const closure = (graph: Graph, ids: ReadonlyArray<string>, seen: ReadonlySet<string> = new Set()): ReadonlySet<string> => {
-  const fresh = [...new Set(ids)].filter((id) => !seen.has(id) && graph[id])
+const projectsIn = (graph: Graph, ids: ReadonlyArray<string>): ReadonlyArray<Project> =>
+  ids.flatMap((id) => {
+    const project = graph[id]
 
-  if (fresh.length === 0) return seen
-  const next = new Set([...seen, ...fresh])
+    return project ? [project] : []
+  })
 
-  return closure(
+const closure = (
+  graph: Graph,
+  pending: { readonly ids: ReadonlyArray<string>; readonly seen: ReadonlySet<string> }
+): ReadonlySet<string> => {
+  const fresh = projectsIn(
     graph,
-    fresh.flatMap((id) => dependenciesOf(graph[id]!)),
-    next
+    [...new Set(pending.ids)].filter((id) => !pending.seen.has(id))
   )
+
+  if (fresh.length === 0) return pending.seen
+
+  return closure(graph, {
+    ids: fresh.flatMap(dependenciesOf),
+    seen: new Set([...pending.seen, ...fresh.map((project) => project.id)])
+  })
 }
 
 const graphOf = Effect.fnUntraced(function* (context: InputsContext) {
@@ -67,7 +78,7 @@ export const moon =
       const graph = yield* graphOf(context)
 
       if (!graph[project]) return yield* unknownProject(target, project)
-      const sources = [...closure(graph, [project])].map((id) => graph[id]!.source)
+      const sources = projectsIn(graph, [...closure(graph, { ids: [project], seen: new Set() })]).map((found) => found.source)
 
       return { paths: [...sources, ...always] }
     })

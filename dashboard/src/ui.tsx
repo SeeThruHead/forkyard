@@ -136,9 +136,9 @@ const runLabel = RunInfo.match({
 })
 
 const LogLines = ({ runId }: { readonly runId: RunId }) => {
-  const result = useAtomValue(runLogAtom(runId))
+  const runLog = useAtomValue(runLogAtom(runId))
   const box = useRef<HTMLPreElement>(null)
-  const lines = AsyncResult.isSuccess(result) ? result.value : []
+  const lines = AsyncResult.isSuccess(runLog) ? runLog.value : []
 
   useEffect(() => {
     box.current?.scrollTo({ top: box.current.scrollHeight })

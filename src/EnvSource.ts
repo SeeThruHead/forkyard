@@ -53,10 +53,10 @@ const VarlockOutput = Schema.Struct({
 const varlockCommand = Effect.fnUntraced(function* (context: EnvLoadContext, root: string, run: Command | undefined) {
   if (run) return run
 
-  const local = `${root}/node_modules/.bin/varlock`
-  const installed = yield* context.readFile(local)
+  const projectVarlock = `${root}/node_modules/.bin/varlock`
+  const installed = yield* context.readFile(projectVarlock)
 
-  return Option.isSome(installed) ? { command: local, args: [] } : { command: "pnpm", args: ["exec", "varlock"] }
+  return Option.isSome(installed) ? { command: projectVarlock, args: [] } : { command: "pnpm", args: ["exec", "varlock"] }
 })
 
 export const varlock = (options: { readonly run?: Command; readonly path?: string; readonly schema?: string } = {}): EnvSource => ({

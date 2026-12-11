@@ -55,7 +55,7 @@ const allowCors = (request: IncomingMessage, response: ServerResponse) => {
 
 const compile = (pattern: string) => {
   const [method, path] = pattern.split(" ") as [string, string]
-  const names = [...path.matchAll(/:(\w+)/g)].map((match) => match[1]!)
+  const names = [...path.matchAll(/:(\w+)/g)].map((match) => match[1] ?? "")
   const regex = new RegExp(`^${path.replaceAll(/:(\w+)/g, "([^/]+)").replace(/\*$/, "(.*)")}$`)
 
   return { method, regex, names }
@@ -78,7 +78,7 @@ export const serve = (name: string, port: number, routes: Readonly<Record<string
     const route = table.find((entry) => entry.method === request.method && entry.regex.test(url.pathname))
 
     if (!route) return send(response, { status: 404, body: { error: `no route for ${request.method} ${url.pathname}` } })
-    const values = route.regex.exec(url.pathname)!.slice(1)
+    const values = (route.regex.exec(url.pathname) ?? []).slice(1)
     const params = Object.fromEntries(route.names.map((key, index) => [key, decodeURIComponent(values[index] ?? "")]))
     const reply = await route.handler(request, params, url).catch((error: Error) => ({ status: 500, body: { error: error.message } }))
     send(response, reply)

@@ -88,9 +88,14 @@ const isGenWrapperBody = (body) => {
 
 const returnedExpression = (fn) => {
   if (fn.body.type !== "BlockStatement") return fn.body
+
   const [only] = fn.body.body
 
-  return fn.body.body.length === 1 && only.type === "ReturnStatement" ? only.argument : undefined
+  if (fn.body.body.length !== 1) return undefined
+
+  if (only.type !== "ReturnStatement") return undefined
+
+  return only.argument
 }
 
 const isNamedFunction = (node) => {
@@ -291,10 +296,49 @@ const noNestedIf = {
   },
   create: (context) => ({
     IfStatement: (node) => {
+      if (node.alternate?.type === "IfStatement")
+        context.report({
+          node: node.alternate,
+          message: "Do not chain else if. Write each case as a guard clause that returns (`if (x) return ...`), or match on a tagged union."
+        })
+
       if (enclosingIf(node.parent, node))
         context.report({
           node,
           message: "Do not nest an if inside another if. Use guard clauses (`if (!x) return`), or pull the inner part into a named step."
+        })
+    }
+  })
+}
+
+const isLogical = (node) => node?.type === "LogicalExpression" && node.operator !== "??"
+
+const mixesLogic = (node) => {
+  const operands = [node.left, node.right].filter(isLogical)
+
+  return operands.some((operand) => operand.operator !== node.operator)
+}
+
+const noMixedConditions = {
+  meta: {
+    type: "suggestion",
+    docs: { description: "A condition does not mix && with || or feed a logical chain into a ternary" }
+  },
+  create: (context) => ({
+    ConditionalExpression: (node) => {
+      if (isLogical(node.test))
+        context.report({
+          node: node.test,
+          message:
+            "Do not put a && or || chain in a ternary's condition. Name it as a helper made of guard clauses, then branch on the helper."
+        })
+    },
+    LogicalExpression: (node) => {
+      if (mixesLogic(node))
+        context.report({
+          node,
+          message:
+            "Do not mix && and || in one condition: the reader has to know the precedence. Name the parts as a helper made of guard clauses."
         })
     }
   })
@@ -310,6 +354,7 @@ export default {
     "no-accumulating-spread": noAccumulatingSpread,
     "no-double-cast": noDoubleCast,
     "no-in-guard": noInGuard,
-    "no-nested-if": noNestedIf
+    "no-nested-if": noNestedIf,
+    "no-mixed-conditions": noMixedConditions
   }
 }

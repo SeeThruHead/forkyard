@@ -117,7 +117,7 @@ describe.skipIf(!testPort)("postgres against a real server (FORKYARD_TEST_POSTGR
           Effect.forkScoped
         )
         yield* Effect.sleep("300 millis")
-        const forgotten = yield* spec.reap!.forget(server, feature, tools)
+        const forgotten = spec.reap ? yield* spec.reap.forget(server, feature, tools) : undefined
 
         expect(forgotten).toBe(false)
         expect((yield* databases(project)).map((row) => row.datname)).toEqual([`${project}_feature`])

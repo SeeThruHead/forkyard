@@ -40,3 +40,9 @@ export const ladder = (n: number) => {
   else if (n === 0) return "zero"
   return "positive"
 }
+
+export const mixed = (a: boolean, b: boolean, c: boolean) => a || (b && c)
+
+export const chosen = (a: boolean, b: boolean) => (a && b ? "both" : "not both")
+
+export const first = (names: ReadonlyArray<string>) => names[0]!

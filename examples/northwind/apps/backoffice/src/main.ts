@@ -1,4 +1,11 @@
-const $ = (selector: string) => document.querySelector<HTMLElement>(selector)!
+const $ = (selector: string) => {
+  const found = document.querySelector<HTMLElement>(selector)
+
+  if (!found) throw new Error(`index.html has no ${selector}`)
+
+  return found
+}
+
 const json = (url: string, init?: RequestInit) => fetch(url, init).then((response) => response.json())
 
 const flagsUrl = String(process.env.FLAGS_BASE_URL)

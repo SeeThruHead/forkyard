@@ -76,7 +76,7 @@ export class Runs extends Context.Service<
           RETURNING *
         `.pipe(Effect.flatMap(decodeRuns))
 
-        return toInfo(rows[0]!)
+        return toInfo(yield* Effect.fromNullishOr(rows[0]))
       }, Effect.orDie)
 
       const end = (runId: RunId) =>

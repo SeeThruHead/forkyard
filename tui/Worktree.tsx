@@ -1,4 +1,5 @@
 import { Box, Text, useInput } from "ink"
+import { isErase, isQuit } from "./Keys.ts"
 import { type ReactNode, useMemo, useState } from "react"
 import type { EnvVar, InfraView, ServiceView, UsageMap, WorktreeView } from "../src/Model.ts"
 import { infraLabel, infraUrl, runOf, serviceUrl, stateDetail, statePhase, viewLabel } from "../src/Model.ts"
@@ -268,11 +269,11 @@ export const Worktree = ({
 
     if (typing && key.escape) return clearFilter()
 
-    if (typing && (key.backspace || key.delete)) return setFilter((current) => current.slice(0, -1))
+    if (typing && isErase(key)) return setFilter((current) => current.slice(0, -1))
 
     if (typing) return setFilter((current) => current + input)
 
-    if (input === "q" || (key.ctrl && input === "c")) return onQuit()
+    if (isQuit(input, key)) return onQuit()
 
     if (key.escape && filter) return clearFilter()
 

@@ -10,7 +10,7 @@ serve("object-store", Number(process.env.OBJECT_STORE_PORT ?? 4425), {
   "GET /_health": async () => ok({ ok: true }),
   "PUT /:bucket/*": async (request, params, url) => {
     const key = url.pathname.split("/").slice(2).join("/")
-    const file = fileOf(params.bucket!, key)
+    const file = fileOf(params.bucket ?? "", key)
     await mkdir(dirname(file), { recursive: true })
     await writeFile(file, Buffer.concat((await request.toArray()) as Array<Buffer>))
 
@@ -18,7 +18,7 @@ serve("object-store", Number(process.env.OBJECT_STORE_PORT ?? 4425), {
   },
   "GET /:bucket/*": async (_request, params, url) => {
     const key = url.pathname.split("/").slice(2).join("/")
-    const body = await readFile(fileOf(params.bucket!, key), "utf8").catch(() => undefined)
+    const body = await readFile(fileOf(params.bucket ?? "", key), "utf8").catch(() => undefined)
 
     return body === undefined ? ok({ error: "NoSuchKey" }, 404) : { status: 200, body }
   }

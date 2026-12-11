@@ -19,9 +19,13 @@ const servicesDemandedIn = (counts: DemandCounts, sharedId: WorktreeId): Readonl
   const prefix = `${sharedId}/`
 
   return new Set(
-    Array.filterMap(Object.entries(counts), ([key, count]) =>
-      count > 0 && key.startsWith(prefix) ? Result.succeed(key.slice(prefix.length)) : Result.failVoid
-    )
+    Array.filterMap(Object.entries(counts), ([key, count]) => {
+      if (count <= 0) return Result.failVoid
+
+      if (!key.startsWith(prefix)) return Result.failVoid
+
+      return Result.succeed(key.slice(prefix.length))
+    })
   )
 }
 

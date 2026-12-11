@@ -15,9 +15,21 @@ describe("forkyard lint rules", () => {
     () =>
       Effect.gen(function* () {
         const output = yield* lintFixtures.pipe(Effect.orElseSucceed(() => ""))
-        const rules = ["scoped-processes", "no-gen-wrapper"]
 
-        expect(rules.filter((rule) => !output.includes(`forkyard(${rule})`))).toEqual([])
+        const rules = [
+          "forkyard(scoped-processes)",
+          "forkyard(no-gen-wrapper)",
+          "forkyard(no-hand-written-tag)",
+          "forkyard(no-filter-map)",
+          "forkyard(no-double-cast)",
+          "forkyard(no-in-guard)",
+          "forkyard(no-nested-if)",
+          "forkyard(no-mixed-conditions)",
+          "forkyard(no-accumulating-spread)",
+          "typescript(no-non-null-assertion)"
+        ]
+
+        expect(rules.filter((rule) => !output.includes(rule))).toEqual([])
       }).pipe(Effect.provide(NodeServices.layer)),
     30_000
   )

@@ -6,8 +6,13 @@ export class PortError extends Schema.TaggedError<PortError>()("PortError", {
   message: Schema.String
 }) {}
 
-const listeningPort = (address: ReturnType<ReturnType<typeof createServer>["address"]>) =>
-  Predicate.isNullish(address) || Predicate.isString(address) ? 0 : address.port
+const listeningPort = (address: ReturnType<ReturnType<typeof createServer>["address"]>) => {
+  if (Predicate.isNullish(address)) return 0
+
+  if (Predicate.isString(address)) return 0
+
+  return address.port
+}
 
 export const allocatePort = Effect.callback<Port, PortError>((resume) => {
   const server = createServer()

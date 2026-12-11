@@ -1,6 +1,13 @@
 import { Cache, Context, Effect, Layer } from "effect"
 import { ownerOfWorktree, type WorktreeId } from "./Ids.ts"
-import { changedFiles, InputsError, type InputsHook, type InputsTarget, touched } from "./Inputs.ts"
+import { changedFiles, type Inputs, InputsError, type InputsHook, type InputsTarget, touched } from "./Inputs.ts"
+
+const touchedAny = (files: ReadonlySet<string>, inputs: Inputs | undefined) => {
+  if (!inputs) return false
+
+  return touched(files, inputs)
+}
+
 import { Proc } from "./Proc.ts"
 import type { Run, Worktree } from "./Stack.ts"
 
@@ -37,7 +44,7 @@ export class Changes extends Context.Service<
           const files = yield* changedFiles(run, base).pipe(Effect.scoped)
 
           const hits = yield* Effect.forEach(targets, (target) =>
-            inputsOf(target).pipe(Effect.map((inputs) => (inputs && touched(files, inputs) ? [target.name] : [])))
+            inputsOf(target).pipe(Effect.map((inputs) => (touchedAny(files, inputs) ? [target.name] : [])))
           )
 
           return new Set(hits.flat())

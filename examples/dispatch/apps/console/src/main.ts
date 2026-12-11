@@ -7,10 +7,18 @@ type Delivery = {
   readonly events: ReadonlyArray<DeliveryEvent>
 }
 
-const rows = document.querySelector<HTMLTableSectionElement>("#rows")!
-const form = document.querySelector<HTMLFormElement>("#create")!
+const element = <T extends Element>(selector: string) => {
+  const found = document.querySelector<T>(selector)
 
-document.querySelector("#branch")!.textContent = location.hostname.split(".")[1] ?? ""
+  if (!found) throw new Error(`index.html has no ${selector}`)
+
+  return found
+}
+
+const rows = element<HTMLTableSectionElement>("#rows")
+const form = element<HTMLFormElement>("#create")
+
+element("#branch").textContent = location.hostname.split(".")[1] ?? ""
 
 const eventLine = (event: DeliveryEvent) => `<div>${event.step} <code>${event.namespace}, ${event.handledBy}</code></div>`
 

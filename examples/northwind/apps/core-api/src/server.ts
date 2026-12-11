@@ -27,7 +27,11 @@ const placeOrder = async (body: Record<string, any>) => {
   const sku = String(body.sku ?? "MUG-01")
   const address = String(body.email ?? "someone@example.com")
   const { rows } = await db.query<{ id: number }>("INSERT INTO orders (sku, email) VALUES ($1, $2) RETURNING id", [sku, address])
-  const id = rows[0]!.id
+  const [inserted] = rows
+
+  if (!inserted) throw new Error("inserting an order returned no row")
+
+  const id = inserted.id
   await db.query("INSERT INTO outbox (subject, payload) VALUES ($1, $2)", ["orders.placed", { id, sku }])
   await record(id, "placed")
   await email.add("order-confirmation", { orderId: id, to: address })
