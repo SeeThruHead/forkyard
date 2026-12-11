@@ -21,7 +21,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import { daemonLabel, isDockerRun, labelledContainer, runLabel } from "./ContainerLabels.ts"
 import { Pid, type ProcessOwner } from "./Ids.ts"
 import * as Metrics from "./Metrics.ts"
-import type { RunInfo, RunLine, RunRef } from "./Model.ts"
+import { type RunInfo, type RunLine, RunRef } from "./Model.ts"
 import { Registry } from "./Registry.ts"
 import { Runs } from "./Runs.ts"
 import type { Env, Run } from "./Stack.ts"
@@ -32,20 +32,19 @@ export class SpawnError extends Schema.TaggedError<SpawnError>()("SpawnError", {
   message: Schema.String
 }) {}
 
-declare const ownedByScope: unique symbol
+const effectOf = <A>() => Schema.declare((input): input is Effect.Effect<A> => Effect.isEffect(input))
 
-export type Spawned = {
-  readonly [ownedByScope]: true
-  readonly pid: Pid
-  readonly run: RunRef
-  readonly exited: Effect.Effect<number>
-  readonly output: Effect.Effect<ReadonlyArray<string>>
-  readonly logged: Effect.Effect<void>
-}
+const Spawned = Schema.Struct({
+  pid: Pid,
+  run: RunRef,
+  exited: effectOf<number>(),
+  output: effectOf<ReadonlyArray<string>>(),
+  logged: effectOf<void>()
+}).pipe(Schema.brand("OwnedByScope"))
+
+export type Spawned = typeof Spawned.Type
 
 export const defaultStopTimeout: Duration.Input = "10 seconds"
-
-const mint = (handle: Omit<Spawned, typeof ownedByScope>): Spawned => handle as unknown as Spawned
 
 export type SpawnOptions = {
   readonly owner: ProcessOwner
@@ -289,7 +288,7 @@ export class Proc extends Context.Service<
           yield* forwardOutput(spawn, handle, run, span, logged)
           yield* countStart(spawn)
 
-          return mint({
+          return Spawned.make({
             pid,
             run: runRef(run),
             exited: exitOf(spawn, handle, run, span),
