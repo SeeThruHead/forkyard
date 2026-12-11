@@ -27,3 +27,16 @@ export const appended = (names: ReadonlyArray<string>) =>
 type Source = { readonly url: string } | { readonly path: string }
 
 export const where = (source: Source) => ("url" in source ? source.url : source.path)
+
+export const nested = (a: boolean, b: boolean) => {
+  if (a) {
+    if (b) return "both"
+  }
+  return "not both"
+}
+
+export const ladder = (n: number) => {
+  if (n < 0) return "negative"
+  else if (n === 0) return "zero"
+  return "positive"
+}

@@ -94,6 +94,7 @@ const firstWhere = (ready: Ready, wanted: (state: ReadyState) => boolean) =>
 type ServiceEnv = Effect.Effect<OwnedEnv, InfraError, Scope.Scope>
 
 type Outcome = Data.TaggedEnum<{ Exited: { readonly code: number }; RestartRequested: {}; FilesChanged: {} }>
+
 const Outcome = Data.taggedEnum<Outcome>()
 
 type Finished = { readonly run: RunRef; readonly code: number }
@@ -155,7 +156,9 @@ const crashed = Outcome.$match({ Exited: ({ code }) => code !== 0, RestartReques
 
 const restartsAfterExit = (onExit: OnExit, code: number) => {
   if (onExit === "restart") return true
+
   if (onExit === "restart-on-failure") return code !== 0
+
   return false
 }
 
@@ -170,6 +173,7 @@ const failedState = (run: RunRef, outcome: Outcome) => ServiceState.cases.Failed
 
 const endState = (run: RunRef, outcome: Outcome, restarting: boolean): ServiceState => {
   if (restarting) return ServiceState.cases.Restarting.make({ run, reason: describe(outcome) })
+
   return Outcome.$match(outcome, {
     Exited: ({ code }) => (code === 0 ? ServiceState.cases.Done.make({ run }) : failedState(run, outcome)),
     RestartRequested: () => failedState(run, outcome),
@@ -257,13 +261,16 @@ export class Supervisor extends Context.Service<
         const running = yield* Ref.make<Readonly<Record<string, Running>>>({})
         const sharedDemand = yield* SubscriptionRef.make<Readonly<Record<string, number>>>({})
         const sharedRequests = yield* Ref.make<Readonly<Record<string, Running>>>({})
+
         const held = yield* Ref.make<
           Readonly<Record<string, { readonly spec: InfraSpec; readonly server: InfraServer; readonly worktree: Worktree }>>
         >({})
+
         const heldKey = (id: WorktreeId, name: InfraName) => `${id}|${name}`
 
         const hold = (worktree: Worktree, spec: InfraSpec, server: InfraServer) => {
           const key = heldKey(worktree.id, spec.name)
+
           return Ref.update(held, (all) => ({ ...all, [key]: { spec, server, worktree } })).pipe(
             Effect.andThen(
               Effect.addFinalizer(() =>
@@ -275,7 +282,9 @@ export class Supervisor extends Context.Service<
 
         const infraAction = Effect.fn("Supervisor.infraAction")(function* (id: WorktreeId, name: InfraName, action: string) {
           const entry = (yield* Ref.get(held))[heldKey(id, name)]
+
           if (!entry) return yield* new InfraError({ infra: name, message: `${id} is not running ${name}` })
+
           return yield* infra.act(entry.spec, entry.server, entry.worktree, action)
         })
 
@@ -373,6 +382,7 @@ export class Supervisor extends Context.Service<
 
         const awaitDependency = Effect.fnUntraced(function* (readiness: Readiness, name: string) {
           const state = yield* firstWhere(readiness[name]!, (current) => current !== "waiting")
+
           if (state === "failed") return yield* new DependencyFailed({ service: name })
         })
 
@@ -410,7 +420,9 @@ export class Supervisor extends Context.Service<
 
         const healthCheck = (service: ServiceNode, port: Port | undefined) => {
           const health = healthPathOf(service.exposure)
+
           if (!port || health === undefined) return Effect.void
+
           return waitHealthy(port, health)
         }
 
@@ -441,17 +453,21 @@ export class Supervisor extends Context.Service<
           const health = healthPathOf(service.exposure)
           const port = health === undefined ? undefined : yield* allocatePort
           const extraPorts = yield* allocateNamedPorts(service)
+
           const spawned = yield* spawnProcess(
             worktree,
             service,
             yield* resolveEnv(worktree, service, { ...(yield* serviceEnv), ...extraPorts }, port)
           )
+
           yield* Effect.annotateCurrentSpan({ "forkyard.run": spawned.run.run, "process.pid": spawned.pid })
           yield* setState(worktree, service, ServiceState.cases.Starting.make({ run: spawned.run }))
 
           if (port) yield* router.expose({ host: hostOf(worktree, service.name), port })
           yield* awaitReadiness(service, spawned, port)
+
           if (port && health !== undefined) yield* waitRouted(urlOf(worktree, service.name), health)
+
           if (port) yield* instances.publish(instanceKey(worktree.id, service.name), port)
 
           return spawned
@@ -515,6 +531,7 @@ export class Supervisor extends Context.Service<
           moved: Effect.Effect<void>
         ) {
           const nextChange = Effect.raceFirst(yield* watching(worktree, lifecycle.watch), moved)
+
           const failed = (cause: Cause.Cause<unknown>) =>
             setState(worktree, service, ServiceState.cases.Failed.make({ reason: reasonOf(cause) }))
 
@@ -557,6 +574,7 @@ export class Supervisor extends Context.Service<
               discard: true
             })
           }
+
           return Effect.all(
             [
               setState(worktree, service, ServiceState.cases.Failed.make({ reason: `exited with ${finished.code}`, run: finished.run })),
@@ -645,6 +663,7 @@ export class Supervisor extends Context.Service<
         const mirror = (worktree: Worktree, service: ServiceNode, ready: Ready) => (state: ServiceState) => {
           const apply = setState(worktree, service, state)
           const thenSignal = (signal: Effect.Effect<void>) => () => apply.pipe(Effect.andThen(signal))
+
           return ServiceState.match(state, {
             Waiting: () => apply,
             Preparing: () => apply,
@@ -663,12 +682,14 @@ export class Supervisor extends Context.Service<
             Stream.runForEach(() => Queue.offer(signals, undefined)),
             Effect.forkScoped
           )
+
           return Queue.take(signals).pipe(Effect.asVoid)
         })
 
         const demandShared = (sharedId: WorktreeId, service: ServiceName) => {
           const key = restartKey(sharedId, service)
           const adjust = (by: number) => (all: Readonly<Record<string, number>>) => ({ ...all, [key]: (all[key] ?? 0) + by })
+
           return Effect.acquireRelease(SubscriptionRef.update(sharedDemand, adjust(1)), () =>
             SubscriptionRef.update(sharedDemand, adjust(-1))
           ).pipe(Effect.asVoid)
@@ -699,6 +720,7 @@ export class Supervisor extends Context.Service<
 
         const followSharedRoute = (worktree: Worktree, service: ServiceNode, sharedId: WorktreeId) => {
           if (!isRouted(service.exposure)) return Effect.never
+
           return instances.watch(instanceKey(sharedId, service.name)).pipe(
             Stream.switchMap((port) => (port ? routeTo(worktree, service, port) : Stream.never)),
             Stream.runDrain
@@ -711,6 +733,7 @@ export class Supervisor extends Context.Service<
             sharedWith: shared.worktree.id
           })
           yield* demandShared(shared.worktree.id, service.name)
+
           return yield* Effect.all(
             [
               followSharedState(worktree, service, shared.worktree.id, readiness[service.name]!),
@@ -722,11 +745,13 @@ export class Supervisor extends Context.Service<
 
         const holdWhileDown = (worktree: Worktree, service: ServiceNode) => {
           if (!isRouted(service.exposure)) return Effect.void
+
           return waker.holdWhileDown(hostOf(worktree, service.name))
         }
 
         const wakeOnRequest = (worktree: Worktree, service: ServiceNode) => {
           if (!isRouted(service.exposure)) return Effect.void
+
           return waker.sleepUntilRequested(hostOf(worktree, service.name), pins.pin(worktree.id, service.name, "start"))
         }
 
@@ -753,6 +778,7 @@ export class Supervisor extends Context.Service<
           const limit = Duration.toMillis(after)
           const routed = services.filter((service) => isRouted(service.exposure))
           const nothing: readonly [ReadonlySet<string>, ReadonlySet<string>] = [new Set(), new Set()]
+
           const check = Stream.zipLatest(pins.changes(worktree.id, "own"), pins.changes(worktree.id, "start")).pipe(
             Stream.runHead,
             Effect.map(Option.getOrElse(() => nothing)),
@@ -764,6 +790,7 @@ export class Supervisor extends Context.Service<
               )
             )
           )
+
           return check.pipe(Effect.repeat(Schedule.spaced("1 minute")), Effect.forkScoped)
         }
 
@@ -781,6 +808,7 @@ export class Supervisor extends Context.Service<
         const sharedWorktreeOf = (worktree: Worktree): Worktree => {
           const branch = sharedBranch(worktree.profile)
           const id = worktreeId(branch, worktree.project)
+
           return {
             ...worktree,
             id,
@@ -803,18 +831,22 @@ export class Supervisor extends Context.Service<
 
         const ensureCheckout = Effect.fn("Supervisor.ensureCheckout")(function* (origin: Worktree, shared: Worktree, ref: string) {
           const present = yield* fs.exists(path.join(shared.root, ".git")).pipe(Effect.orElseSucceed(() => false))
+
           const complete = present
             ? yield* gitIn(origin.id, shared.root, "diff", "--cached", "--quiet", "HEAD").pipe(
                 Effect.as(true),
                 Effect.orElseSucceed(() => false)
               )
             : false
+
           if (!complete) yield* cloneShared(origin, shared, ref)
+
           return yield* gitIn(origin.id, shared.root, "rev-parse", "HEAD")
         })
 
         const startShared = Effect.fn("Supervisor.startShared")(function* (key: string) {
           const request = (yield* Ref.get(sharedRequests))[key]
+
           if (!request) return yield* new InfraError({ infra: "shared", message: `nothing asked for the shared stack ${key}` })
           const sharedRef = request.stack.shared?.ref ?? "origin/main"
           const shared = sharedWorktreeOf(request.worktree)
@@ -833,6 +865,7 @@ export class Supervisor extends Context.Service<
             Effect.forkScoped
           )
           yield* Effect.logInfo(`shared stack ${shared.id} runs from ${shared.root} at ${(yield* SubscriptionRef.get(base)).slice(0, 10)}`)
+
           return { worktree: shared, base }
         })
 
@@ -850,6 +883,7 @@ export class Supervisor extends Context.Service<
           base: SubscriptionRef.SubscriptionRef<string>
         ) {
           const seen = yield* Ref.make<ReadonlySet<string>>(new Set())
+
           const refresh = SubscriptionRef.get(base).pipe(
             Effect.flatMap((commit) => session.touched(targets, commit)),
             Effect.flatMap((touched) =>
@@ -868,11 +902,14 @@ export class Supervisor extends Context.Service<
             ),
             Effect.catchCause((cause) => Effect.logWarning(`${worktree.id}: could not work out what changed`, cause))
           )
+
           yield* refresh
+
           const next = yield* changesUnder(worktree.root, { globs: ["**"], debounce: "1 second" }).pipe(
             Effect.provideService(FileSystem.FileSystem, fs),
             Effect.provideService(Path.Path, path)
           )
+
           yield* next.pipe(Effect.andThen(refresh), Effect.forever, Effect.forkScoped)
           yield* SubscriptionRef.changes(base).pipe(
             Stream.drop(1),
@@ -892,9 +929,11 @@ export class Supervisor extends Context.Service<
           const infraNodes = nodes.filter(isInfra)
           const services = nodes.filter(isService)
           const specs = Object.fromEntries(infraNodes.map((node) => [node.spec.name, node.spec]))
+
           const common = new Set<string>(
             Array.filterMap(infraNodes, (node) => (node.spec.sharedBy === undefined ? Result.failVoid : Result.succeed(node.spec.name)))
           )
+
           const everything = new Set([...services.map((service) => service.name), ...infraNodes.map((node) => node.spec.name)])
           const readiness = yield* readinessOf(services)
           const shared = mode === "worktree" && stack.shared ? yield* joinShared(stack, worktree) : undefined
@@ -932,8 +971,10 @@ export class Supervisor extends Context.Service<
           const demand = (roots: ReadonlySet<string>) => SubscriptionRef.set(demanded, demandedNames(services, roots))
 
           if (mode === "shared") yield* demandedIn(worktree.id).pipe(Stream.runForEach(demand), Effect.forkScoped)
+
           if (mode === "worktree" && !shared) yield* demand(new Set(services.map((service) => service.name)))
-          if (shared) {
+
+          const followShared = Effect.fnUntraced(function* (joined: NonNullable<typeof shared>) {
             yield* sleepWhenQuiet(worktree, services, stack.shared?.sleepAfter ?? "20 minutes")
             yield* Stream.zipLatest(pins.changes(worktree.id, "own"), pins.changes(worktree.id, "start")).pipe(
               Stream.runForEach(([own, started]) =>
@@ -941,17 +982,20 @@ export class Supervisor extends Context.Service<
               ),
               Effect.forkScoped
             )
-            if (stack.inputs)
-              yield* followChanges(
-                worktree,
-                yield* changes.session(stack.inputs, worktree),
-                targetsOf(
-                  services,
-                  infraNodes.filter((node) => !common.has(node.spec.name))
-                ),
-                shared.base
-              )
-          }
+
+            if (!stack.inputs) return
+            yield* followChanges(
+              worktree,
+              yield* changes.session(stack.inputs, worktree),
+              targetsOf(
+                services,
+                infraNodes.filter((node) => !common.has(node.spec.name))
+              ),
+              joined.base
+            )
+          })
+
+          if (shared) yield* followShared(shared)
 
           const infraMoved = (service: ServiceNode) =>
             signalOnChange(
@@ -965,7 +1009,9 @@ export class Supervisor extends Context.Service<
             Stream.zipLatest(SubscriptionRef.changes(demanded), SubscriptionRef.changes(local)).pipe(
               Stream.map(([wanted, here]): Placement => {
                 if (!wanted.has(service.name)) return "asleep"
+
                 if (!shared || here.has(service.name)) return "local"
+
                 return "shared"
               }),
               Stream.changes
@@ -973,9 +1019,12 @@ export class Supervisor extends Context.Service<
 
           const runAs = (service: ServiceNode) => (placement: Placement) => {
             if (placement === "asleep") return asleep(worktree, service)
+
             if (placement === "shared" && shared) return useShared(worktree, service, shared, readiness).pipe(Effect.andThen(Effect.never))
+
             return Effect.gen(function* () {
               yield* supervise(worktree, service, envOf(service), readiness, yield* infraMoved(service))
+
               return yield* Effect.never
             }).pipe(Effect.scoped)
           }
@@ -1005,7 +1054,9 @@ export class Supervisor extends Context.Service<
 
         const updateShared = Effect.fn("Supervisor.updateShared")(function* (id: WorktreeId) {
           const entry = (yield* Ref.get(running))[id]
+
           if (!entry) return yield* new InfraError({ infra: "shared", message: `${id} is not running` })
+
           if (!entry.stack.shared) return yield* new InfraError({ infra: "shared", message: `${entry.stack.name} does not share services` })
           const shared = sharedWorktreeOf(entry.worktree)
           const commit = yield* gitIn(id, entry.worktree.root, "rev-parse", entry.stack.shared.ref)
@@ -1014,6 +1065,7 @@ export class Supervisor extends Context.Service<
           yield* SubscriptionRef.set(sharedRun.base, commit)
           const names = Object.keys((yield* status.snapshot)[shared.id]?.services ?? {})
           yield* Effect.forEach(names, (name) => PubSub.publish(restarts, `${shared.id}/${name}`), { discard: true })
+
           return `${shared.id} now runs ${entry.stack.shared.ref} (${commit.slice(0, 10)}); its running services are restarting`
         })
 

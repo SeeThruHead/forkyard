@@ -270,6 +270,36 @@ const noInGuard = {
   })
 }
 
+const functionTypes = ["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"]
+
+const isElseIf = (ifNode, child) => child === ifNode.alternate && child.type === "IfStatement"
+
+const enclosingIf = (node, child) => {
+  if (!node) return undefined
+
+  if (functionTypes.includes(node.type)) return undefined
+
+  if (node.type === "IfStatement" && child !== node.test && !isElseIf(node, child)) return node
+
+  return enclosingIf(node.parent, node)
+}
+
+const noNestedIf = {
+  meta: {
+    type: "suggestion",
+    docs: { description: "An if is not written inside another if's body" }
+  },
+  create: (context) => ({
+    IfStatement: (node) => {
+      if (enclosingIf(node.parent, node))
+        context.report({
+          node,
+          message: "Do not nest an if inside another if. Use guard clauses (`if (!x) return`), or pull the inner part into a named step."
+        })
+    }
+  })
+}
+
 export default {
   meta: { name: "forkyard" },
   rules: {
@@ -279,6 +309,7 @@ export default {
     "no-filter-map": noFilterMap,
     "no-accumulating-spread": noAccumulatingSpread,
     "no-double-cast": noDoubleCast,
-    "no-in-guard": noInGuard
+    "no-in-guard": noInGuard,
+    "no-nested-if": noNestedIf
   }
 }

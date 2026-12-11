@@ -48,15 +48,15 @@ const firstFree = (ports: ReadonlyArray<Port>, isFree: (port: Port) => Effect.Ef
   return isFree(port).pipe(Effect.flatMap((free) => (free ? Effect.succeedSome(port) : firstFree(rest, isFree))))
 }
 
-const choosePort = Effect.fn("Proxy.choosePort")(function* (options: Options, isFree: (port: Port) => Effect.Effect<boolean>) {
-  if (Option.isSome(options.port)) {
-    if (yield* isFree(options.port.value)) return options.port.value
+const requiredPort = Effect.fn("Proxy.requiredPort")(function* (port: Port, isFree: (port: Port) => Effect.Effect<boolean>) {
+  if (yield* isFree(port)) return port
 
-    return yield* new ProxyPortTaken({
-      message: `port ${options.port.value} is already in use by another program, so forkyard's proxy cannot serve its URLs there. Stop that program, or change FORKYARD_PROXY_PORT.`
-    })
-  }
+  return yield* new ProxyPortTaken({
+    message: `port ${port} is already in use by another program, so forkyard's proxy cannot serve its URLs there. Stop that program, or change FORKYARD_PROXY_PORT.`
+  })
+})
 
+const anyFreePort = Effect.fn("Proxy.anyFreePort")(function* (isFree: (port: Port) => Effect.Effect<boolean>) {
   const preferred = yield* firstFree(preferredPorts, isFree)
   const port = Option.isSome(preferred) ? preferred.value : yield* allocatePort
 
@@ -64,6 +64,12 @@ const choosePort = Effect.fn("Proxy.choosePort")(function* (options: Options, is
 
   return port
 })
+
+const choosePort = (options: Options, isFree: (port: Port) => Effect.Effect<boolean>) =>
+  Option.match(options.port, {
+    onSome: (port) => requiredPort(port, isFree),
+    onNone: () => anyFreePort(isFree)
+  })
 
 export const layer = (options: Options) =>
   Layer.effect(
