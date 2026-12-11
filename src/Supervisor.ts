@@ -25,7 +25,16 @@ import { HttpClient } from "effect/http"
 import { Activity } from "./Activity.ts"
 import { Changes, type Session } from "./Changes.ts"
 import { daemonEnv, EnvResolver, owned, type OwnedEnv, telemetryDefaults } from "./Env.ts"
-import { BranchSlug, type InfraName, ownerOfWorktree, type Port, type ServiceName, type WorktreeId, worktreeId } from "./Ids.ts"
+import {
+  AbsolutePath,
+  BranchSlug,
+  type InfraName,
+  ownerOfWorktree,
+  type Port,
+  type ServiceName,
+  type WorktreeId,
+  worktreeId
+} from "./Ids.ts"
 import { InfraManager } from "./InfraManager.ts"
 import type { InputsTarget } from "./Inputs.ts"
 import { instanceKey, Instances } from "./Instances.ts"
@@ -469,7 +478,7 @@ export class Supervisor extends Context.Service<
           const spawned = yield* spawnProcess(worktree, service, yield* resolveEnv(worktree, service, yield* serviceEnv, undefined))
           yield* setState(worktree, service, { _tag: "Starting", run: spawned.run })
 
-          return { run: spawned.run, code: yield* spawned.exited } satisfies Finished
+          return { run: spawned.run, code: yield* spawned.exited }
         }, Effect.scoped)
 
         const runOnce = Effect.fn("Supervisor.runTask", { root: true })(function* (
@@ -705,7 +714,7 @@ export class Supervisor extends Context.Service<
             ...worktree,
             id,
             branch,
-            root: path.join(options.sharedDir, `${worktree.project}-${branch}`) as Worktree["root"],
+            root: AbsolutePath.make(path.resolve(options.sharedDir, `${worktree.project}-${branch}`)),
             domain: `${id}.${worktree.domain.slice(worktree.id.length + 1)}`
           }
         }
@@ -753,7 +762,7 @@ export class Supervisor extends Context.Service<
             Effect.forkScoped
           )
           yield* Effect.logInfo(`shared stack ${shared.id} runs from ${shared.root} at ${(yield* SubscriptionRef.get(base)).slice(0, 10)}`)
-          return { worktree: shared, base } satisfies SharedRun
+          return { worktree: shared, base }
         })
 
         const sharedRuns = yield* RcMap.make({ lookup: startShared, idleTimeToLive: "1 minute" })

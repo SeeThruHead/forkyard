@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect"
+import { Effect, Predicate, Schema } from "effect"
 import { type InputsContext, InputsError, type InputsHook, type InputsTarget } from "../Inputs.ts"
 
 const Dependency = Schema.Union([Schema.String, Schema.Struct({ id: Schema.String })])
@@ -21,7 +21,7 @@ export type MoonOptions = {
   readonly always?: ReadonlyArray<string>
 }
 
-const idOf = (dependency: typeof Dependency.Type) => (typeof dependency === "string" ? dependency : dependency.id)
+const idOf = (dependency: typeof Dependency.Type) => (Predicate.isString(dependency) ? dependency : dependency.id)
 
 const dependenciesOf = (project: Project) => (project.config?.dependsOn ?? []).map(idOf)
 
@@ -41,7 +41,7 @@ const graphOf = Effect.fnUntraced(function* (context: InputsContext) {
   const decoded = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Projects))(json).pipe(
     Effect.mapError((error) => new InputsError({ message: `moon query projects: ${error.message}` }))
   )
-  return Object.fromEntries(decoded.projects.map((project) => [project.id, project])) as Graph
+  return Object.fromEntries(decoded.projects.map((project) => [project.id, project]))
 })
 
 const unknownProject = (target: InputsTarget, project: string) =>

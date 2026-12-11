@@ -1,4 +1,4 @@
-import { Context, type Duration, Effect, Ref, Schema, type Scope } from "effect"
+import { Context, type Duration, Effect, Predicate, Ref, Schema, type Scope } from "effect"
 import type { EnvSource } from "./EnvSource.ts"
 import type { InputsHook } from "./Inputs.ts"
 import {
@@ -183,7 +183,7 @@ type ProcessProps = CommonProps & {
 
 export const shell = (script: string): Run => ({ shell: script })
 
-export const toRun = (run: string | Run): Run => (typeof run === "string" ? shell(run) : run)
+export const toRun = (run: string | Run): Run => (Predicate.isString(run) ? shell(run) : run)
 
 export const logLine = (pattern: RegExp): Readiness => ({ _tag: "LogLine", pattern })
 
@@ -249,7 +249,7 @@ const declare = Effect.fn("Service.process")(function* (rawName: string, props: 
     ...shape
   })
 
-  return { service: name, url: urlOf(worktree, name) } satisfies ServiceRef
+  return { service: name, url: urlOf(worktree, name) }
 })
 
 export const Service = {
@@ -263,7 +263,7 @@ export const serviceRef = Effect.fn("serviceRef")(function* (rawName: string) {
   const worktree = yield* CurrentWorktree
   const name = yield* serviceName(rawName)
 
-  return { service: name, url: urlOf(worktree, name) } satisfies ServiceRef
+  return { service: name, url: urlOf(worktree, name) }
 })
 
 export const url = (rawName: string) => serviceRef(rawName).pipe(Effect.map((ref) => ref.url))
@@ -273,7 +273,7 @@ export const Infra = Effect.fn("Infra")(function* (spec: InfraSpec) {
 
   yield* builder.add({ _tag: "Infra", spec })
 
-  return { infra: spec.name } satisfies InfraRef
+  return { infra: spec.name }
 })
 
 type NodeOptions = {

@@ -11,7 +11,7 @@ const listeningPort = (address: ReturnType<ReturnType<typeof createServer>["addr
 
 export const allocatePort = Effect.callback<Port, PortError>((resume) => {
   const server = createServer()
-  server.once("error", (error) => resume(Effect.fail(new PortError({ message: error.message }))))
+  server.once("error", (error) => resume(new PortError({ message: error.message })))
   server.listen(0, "127.0.0.1", () => {
     const port = listeningPort(server.address())
     server.close(() => resume(Port.makeEffect(port).pipe(Effect.mapError(() => new PortError({ message: `no port allocated (${port})` })))))

@@ -51,7 +51,7 @@ export class Reconciler extends Context.Service<
 
         const providerOf = (kind: string): Effect.Effect<Provider, ReconcileError> => {
           const provider = byKind[kind]
-          return provider ? Effect.succeed(provider) : Effect.fail(new ReconcileError({ resource: kind, message: "no provider" }))
+          return provider ? Effect.succeed(provider) : new ReconcileError({ resource: kind, message: "no provider" })
         }
 
         const apply = Effect.fn("Reconciler.apply")(function* (resource: Desired, action: Action) {

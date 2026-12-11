@@ -206,9 +206,7 @@ export class Proc extends Context.Service<
         const numbered =
           (run: RunInfo) =>
           ([entry, seq]: readonly [OutputLine, number]) =>
-            Clock.currentTimeMillis.pipe(
-              Effect.map((at) => ({ entry, record: { runId: run.id, seq, at, line: entry.line } satisfies RunLine }))
-            )
+            Clock.currentTimeMillis.pipe(Effect.map((at) => ({ entry, record: { runId: run.id, seq, at, line: entry.line } })))
 
         const persist = (batch: ReadonlyArray<RunLine>) =>
           runs.append(batch).pipe(Effect.andThen(Metric.update(Metrics.logLines, batch.length)))

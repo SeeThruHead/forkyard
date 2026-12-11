@@ -33,7 +33,7 @@ export const unlessItExits =
       Effect.raceFirst(
         process.exited.pipe(
           Effect.flatMap((code) => process.output.pipe(Effect.map((output) => [`exited with ${code} before it was ready`, ...output]))),
-          Effect.flatMap((lines) => Effect.fail(new ExitedBeforeReady({ message: lines.join("\n") })))
+          Effect.flatMap((lines) => new ExitedBeforeReady({ message: lines.join("\n") }))
         )
       )
     )

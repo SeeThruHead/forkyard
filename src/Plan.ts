@@ -9,12 +9,6 @@ export const nodeName = (node: Node): string => (node._tag === "Service" ? node.
 
 const dependencies = (node: Node): ReadonlyArray<string> => (node._tag === "Service" ? [...node.uses, ...node.after] : [])
 
-export type Plan = {
-  readonly graph: Graph.DirectedGraph<string, "needs">
-  readonly order: ReadonlyArray<string>
-  readonly mermaid: string
-}
-
 const calls = (node: Node): ReadonlyArray<string> => (node._tag === "Service" ? node.calls : [])
 
 const unknownDependencies = (nodes: ReadonlyArray<Node>) => {
@@ -54,5 +48,5 @@ export const plan = Effect.fn("Plan.plan")(function* (nodes: ReadonlyArray<Node>
     graph,
     order: [...Graph.values(Graph.topo(graph))],
     mermaid: Graph.toMermaid(graph, { nodeLabel: (name) => name, edgeLabel: () => "" })
-  } satisfies Plan
+  }
 })

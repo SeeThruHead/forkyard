@@ -1,10 +1,11 @@
-import { Cause, Clock, Context, Effect, Exit, FiberMap, Latch, Layer, Metric, Option, Schema } from "effect"
-import { type AbsolutePath, branchSlug, type WorktreeId, worktreeId } from "./Ids.ts"
+import { Cause, Clock, Context, Effect, Exit, FiberMap, Latch, Layer, Metric, Option, Predicate, Schema } from "effect"
+import { type AbsolutePath, branchSlug, ProjectName, type WorktreeId, worktreeId } from "./Ids.ts"
+import type { InputsHook } from "./Inputs.ts"
 import { ProxyAddress } from "./ProxyAddress.ts"
 import * as Metrics from "./Metrics.ts"
 import { ForkyardError } from "./Protocol.ts"
 import { type DesiredWorktree, Registry } from "./Registry.ts"
-import type { Stack, Worktree } from "./Stack.ts"
+import type { Shared, Stack, Worktree } from "./Stack.ts"
 import { Status } from "./Status.ts"
 import { Supervisor } from "./Supervisor.ts"
 
@@ -16,9 +17,13 @@ export type UpRequest = {
 }
 
 const StackExport = Schema.Struct({
-  name: Schema.String,
+  name: ProjectName,
   profiles: Schema.Array(Schema.String),
-  build: Schema.declare((value): value is (...args: ReadonlyArray<never>) => unknown => typeof value === "function")
+  inputs: Schema.optionalKey(Schema.declare((value): value is InputsHook => Predicate.isFunction(value))),
+  shared: Schema.optionalKey(
+    Schema.declare((value): value is Shared => Predicate.hasProperty(value, "ref") && Predicate.isString(value.ref))
+  ),
+  build: Schema.declare((value): value is Stack["build"] => Predicate.isFunction(value))
 })
 
 const missingPackage = (cause: unknown) => /Cannot find (?:package|module) ['"]([^'"./][^'"]*)['"]/.exec(String(cause))?.[1]
@@ -38,7 +43,6 @@ const loadStack = Effect.fn("Worktrees.loadStack")(function* (stackFile: Absolut
     catch: (cause) => new ForkyardError({ message: loadFailure(stackFile, cause) })
   })
   return yield* Schema.decodeUnknownEffect(StackExport)(exported).pipe(
-    Effect.as(exported as Stack),
     Effect.mapError(() => new ForkyardError({ message: `${stackFile} must \`export default make("name", ...)\` from forkyard` }))
   )
 })
@@ -65,7 +69,7 @@ export class Worktrees extends Context.Service<
 
         const baseName = (request: UpRequest) =>
           Option.match(branchSlug(request.branch), {
-            onNone: () => Effect.fail(new ForkyardError({ message: `"${request.branch}" cannot be used as a name` })),
+            onNone: () => new ForkyardError({ message: `"${request.branch}" cannot be used as a name` }),
             onSome: Effect.succeed
           })
 
@@ -81,7 +85,7 @@ export class Worktrees extends Context.Service<
             profile: request.profile,
             domain: `${id}.${options.domain}`,
             proxyPort: proxy.port
-          } satisfies Worktree
+          }
         })
 
         const desired = (worktree: Worktree, request: UpRequest): DesiredWorktree => ({
@@ -122,9 +126,7 @@ export class Worktrees extends Context.Service<
 
         const refuseUnknownProfile = (stack: Stack, profile: string) => {
           if (stack.profiles.includes(profile)) return Effect.void
-          return Effect.fail(
-            new ForkyardError({ message: `${stack.name} has no profile "${profile}" (profiles: ${stack.profiles.join(", ")})` })
-          )
+          return new ForkyardError({ message: `${stack.name} has no profile "${profile}" (profiles: ${stack.profiles.join(", ")})` })
         }
 
         const up = Effect.fn("Worktrees.up")(function* (request: UpRequest) {

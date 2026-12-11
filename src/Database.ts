@@ -1,4 +1,4 @@
-import { Effect, Layer } from "effect"
+import { Effect, Layer, Schema } from "effect"
 import { Migrator, SqlClient, type SqlError } from "effect/sql"
 import { runtimeName } from "./platform/Runtime.ts"
 
@@ -95,7 +95,17 @@ const sqliteClient = (filename: string): Promise<Layer.Layer<SqlClient.SqlClient
     ? import("@effect/sql-sqlite-bun").then(({ SqliteClient }) => SqliteClient.layer({ filename }))
     : import("@effect/sql-sqlite-node").then(({ SqliteClient }) => SqliteClient.layer({ filename }))
 
+export class DriverUnavailable extends Schema.TaggedError<DriverUnavailable>()("DriverUnavailable", {
+  message: Schema.String
+}) {}
+
+const loadDriver = (filename: string) =>
+  Effect.tryPromise({
+    try: () => sqliteClient(filename),
+    catch: (cause) => new DriverUnavailable({ message: `the ${runtimeName} SQLite driver could not be loaded: ${String(cause)}` })
+  })
+
 const migrate = Migrator.make({})
 
 export const layer = (filename: string) =>
-  Layer.effectDiscard(migrate({ loader: migrations })).pipe(Layer.provideMerge(Layer.unwrap(Effect.promise(() => sqliteClient(filename)))))
+  Layer.effectDiscard(migrate({ loader: migrations })).pipe(Layer.provideMerge(Layer.unwrap(loadDriver(filename))))

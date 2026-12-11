@@ -17,12 +17,12 @@ const instanceOf = (spec: InfraSpec, worktree: Worktree) => {
   return spec.variant ? `shared-${spec.variant}` : "shared"
 }
 
-const keyOf = (name: InfraName, instance: string) => `${name}|${instance}`
-
-const parseKey = (key: string) => {
-  const [name, instance] = key.split("|") as [InfraName, string]
-  return { name, instance }
+type InfraKey = {
+  readonly name: InfraName
+  readonly instance: string
 }
+
+const keyOf = ({ name, instance }: InfraKey) => `${name}|${instance}`
 
 const toInfraError = (name: string) => (error: { readonly message: string }) => new InfraError({ infra: name, message: error.message })
 
@@ -70,9 +70,9 @@ export class InfraManager extends Context.Service<
           Object.fromEntries(Object.keys(started.routes).map((route) => [route, proxy.url(hostFor(name, route, instance))]))
 
         const startInstance = Effect.fn("InfraManager.start", { root: true })(
-          function* (key: string) {
-            const { name, instance } = parseKey(key)
-            const request = (yield* Ref.get(requests))[key]
+          function* (key: InfraKey) {
+            const { name, instance } = key
+            const request = (yield* Ref.get(requests))[keyOf(key)]
             if (!request) return yield* new InfraError({ infra: name, message: "no worktree asked for this infra" })
             const { spec, origin } = request
             yield* Effect.annotateCurrentSpan({
@@ -88,12 +88,12 @@ export class InfraManager extends Context.Service<
             yield* exposeRoutes(name, instance, started)
             const lock = yield* Semaphore.make(1)
 
-            return { ...started, instance, urls: urlsOf(name, instance, started), exclusive: lock.withPermit } satisfies InfraServer
+            return { ...started, instance, urls: urlsOf(name, instance, started), exclusive: lock.withPermit }
           },
           (effect, key) =>
             effect.pipe(
-              Effect.tap(() => Effect.logInfo(`infra ${key.replace("|", " for ")} started`)),
-              Effect.tap(() => Effect.addFinalizer(() => Effect.logInfo(`infra ${key.replace("|", " for ")} stopped`)))
+              Effect.tap(() => Effect.logInfo(`infra ${key.name} for ${key.instance} started`)),
+              Effect.tap(() => Effect.addFinalizer(() => Effect.logInfo(`infra ${key.name} for ${key.instance} stopped`)))
             )
         )
 
@@ -137,8 +137,8 @@ export class InfraManager extends Context.Service<
           })
 
           const instance = instanceOf(spec, worktree)
-          const key = keyOf(spec.name, instance)
-          yield* Ref.update(requests, (all) => ({ ...all, [key]: { spec, origin: worktree } }))
+          const key: InfraKey = { name: spec.name, instance }
+          yield* Ref.update(requests, (all) => ({ ...all, [keyOf(key)]: { spec, origin: worktree } }))
           const server = yield* RcMap.get(servers, key)
           yield* tenants.use(spec.name, instance, worktree)
           const env = yield* spec.tenant(server, worktree, toolsFor(proc, instance))
@@ -147,7 +147,7 @@ export class InfraManager extends Context.Service<
             Effect.forkScoped
           )
 
-          return { env, server } satisfies InfraLease
+          return { env, server }
         })
 
         const act = Effect.fn("InfraManager.act")(function* (spec: InfraSpec, server: InfraServer, worktree: Worktree, action: string) {
@@ -164,7 +164,7 @@ export class InfraManager extends Context.Service<
           return yield* run(server, worktree, toolsFor(proc, server.instance)).pipe(Effect.scoped)
         })
 
-        return InfraManager.of({ acquire, running: RcMap.keys(servers).pipe(Effect.map((keys) => [...keys])), act })
+        return InfraManager.of({ acquire, running: RcMap.keys(servers).pipe(Effect.map((keys) => Array.from(keys, keyOf))), act })
       })
     )
 }
