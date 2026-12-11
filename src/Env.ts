@@ -55,16 +55,15 @@ export const telemetryDefaults = (
   worktree: Worktree,
   service: { readonly name: ServiceName },
   { otlpUrl, otlpHeaders }: DaemonContext
-): OwnedEnv => ({
-  ...(otlpUrl
-    ? owned(telemetrySource, {
-        OTEL_EXPORTER_OTLP_ENDPOINT: otlpUrl,
-        ...(otlpHeaders ? { OTEL_EXPORTER_OTLP_HEADERS: otlpHeaders } : {}),
-        OTEL_SERVICE_NAME: service.name,
-        OTEL_RESOURCE_ATTRIBUTES: `service.namespace=${worktree.id},forkyard.worktree=${worktree.id},forkyard.project=${worktree.project},forkyard.branch=${worktree.branch}`
-      })
-    : {})
-})
+): OwnedEnv => {
+  if (!otlpUrl) return {}
+  return owned(telemetrySource, {
+    OTEL_EXPORTER_OTLP_ENDPOINT: otlpUrl,
+    ...(otlpHeaders ? { OTEL_EXPORTER_OTLP_HEADERS: otlpHeaders } : {}),
+    OTEL_SERVICE_NAME: service.name,
+    OTEL_RESOURCE_ATTRIBUTES: `service.namespace=${worktree.id},forkyard.worktree=${worktree.id},forkyard.project=${worktree.project},forkyard.branch=${worktree.branch}`
+  })
+}
 
 const winningOwned = (mine: Owned | undefined, fromSource: Sourced | undefined) => {
   if (!mine) return undefined
