@@ -53,6 +53,26 @@ type Layers = { readonly exposed: Readonly<Record<string, Route>>; readonly fall
 
 const effective = (layers: Layers): Readonly<Record<string, Route>> => ({ ...layers.fallbacks, ...layers.exposed })
 
+type RouteFiles = { readonly file: string; readonly upstreamHost: string; readonly hostsFile?: string | undefined }
+
+const routeTable = Effect.gen(function* () {
+  const state = yield* SubscriptionRef.make<Layers>({ exposed: {}, fallbacks: {} })
+
+  const layered = (layer: keyof Layers) => (route: Route) =>
+    Effect.acquireRelease(
+      SubscriptionRef.update(state, (all) => ({ ...all, [layer]: Record.set(all[layer], route.host, route) })),
+      () => SubscriptionRef.update(state, (all) => ({ ...all, [layer]: Record.remove(all[layer], route.host) }))
+    ).pipe(Effect.asVoid)
+
+  const router: Router["Service"] = {
+    expose: layered("exposed"),
+    fallback: layered("fallbacks"),
+    routes: SubscriptionRef.get(state).pipe(Effect.map(effective))
+  }
+
+  return { router, changes: SubscriptionRef.changes(state).pipe(Stream.map(effective)) }
+})
+
 export class Router extends Context.Service<
   Router,
   {
@@ -61,13 +81,18 @@ export class Router extends Context.Service<
     readonly routes: Effect.Effect<Readonly<Record<string, Route>>>
   }
 >()("forkyard/Router") {
-  static readonly layer = (options: { readonly file: string; readonly upstreamHost: string; readonly hostsFile?: string | undefined }) =>
+  static readonly layerInMemory = Layer.effect(
+    Router,
+    Effect.map(routeTable, (table) => table.router)
+  )
+
+  static readonly layer = (options: RouteFiles) =>
     Layer.effect(
       Router,
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const state = yield* SubscriptionRef.make<Layers>({ exposed: {}, fallbacks: {} })
+        const table = yield* routeTable
 
         const writeHosts = Effect.fn("Router.writeHosts")(function* (file: string, hosts: ReadonlyArray<string>) {
           const current = yield* fs.readFileString(file).pipe(Effect.orElseSucceed(() => ""))
@@ -89,24 +114,9 @@ export class Router extends Context.Service<
           Effect.catchCause((cause) => Effect.logError("could not write the routes; the next change retries", cause))
         )
 
-        yield* SubscriptionRef.changes(state).pipe(
-          Stream.map(effective),
-          Stream.debounce("50 millis"),
-          Stream.runForEach(write),
-          Effect.forkScoped
-        )
+        yield* table.changes.pipe(Stream.debounce("50 millis"), Stream.runForEach(write), Effect.forkScoped)
 
-        const layered = (layer: keyof Layers) => (route: Route) =>
-          Effect.acquireRelease(
-            SubscriptionRef.update(state, (all) => ({ ...all, [layer]: Record.set(all[layer], route.host, route) })),
-            () => SubscriptionRef.update(state, (all) => ({ ...all, [layer]: Record.remove(all[layer], route.host) }))
-          ).pipe(Effect.asVoid)
-
-        return Router.of({
-          expose: layered("exposed"),
-          fallback: layered("fallbacks"),
-          routes: SubscriptionRef.get(state).pipe(Effect.map(effective))
-        })
+        return Router.of(table.router)
       })
     )
 }

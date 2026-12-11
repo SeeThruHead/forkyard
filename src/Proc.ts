@@ -35,7 +35,7 @@ export class SpawnError extends Schema.TaggedError<SpawnError>()("SpawnError", {
 
 const effectOf = <A>() => Schema.declare((input): input is Effect.Effect<A> => Effect.isEffect(input))
 
-const Spawned = Schema.Struct({
+export const Spawned = Schema.Struct({
   pid: Pid,
   run: RunRef,
   exited: effectOf<number>(),
