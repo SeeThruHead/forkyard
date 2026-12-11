@@ -1,14 +1,15 @@
-import { serviceUrl, type WorktreeView } from "../../src/Model.ts"
+import { Array, Result } from "effect"
+import { serviceUrl, statePhase, type WorktreeView } from "../../src/Model.ts"
 
 export const counts = (worktree: WorktreeView) => {
   const views = Object.values(worktree.services)
-  const awake = views.filter((view) => !view.asleep).map((view) => view.state._tag)
+  const awake = Array.filterMap(views, (view) => (view.asleep ? Result.fail(view) : Result.succeed(statePhase(view.state))))
   return {
     total: views.length,
     asleep: views.length - awake.length,
-    settled: awake.filter((state) => state === "Ready" || state === "Done").length,
-    failed: awake.filter((state) => state === "Failed").length,
-    busy: awake.filter((state) => ["Waiting", "Preparing", "Starting", "Restarting"].includes(state)).length
+    settled: awake.filter((phase) => phase === "up").length,
+    failed: awake.filter((phase) => phase === "failed").length,
+    busy: awake.filter((phase) => phase === "busy").length
   }
 }
 

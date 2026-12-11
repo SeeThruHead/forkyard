@@ -7,12 +7,17 @@ import {
   distinctPids,
   formatCpu,
   formatMem,
+  infraUrl,
+  isInfraReady,
   ownPidsOf,
   runOf,
   serviceUrl,
+  ServiceView,
   sharedCountOf,
   sharedLabel,
   type Snapshot,
+  stateDetail,
+  stateLabel,
   type UsageMap,
   usageOfPids,
   type WorktreeView
@@ -54,6 +59,8 @@ const levelTone = (level: string) => {
   return "faint"
 }
 
+const canRestart = ServiceView.match({ Http: () => true, Worker: () => true, Task: () => false })
+
 const Processes = ({ worktree, usage }: { readonly worktree: WorktreeView; readonly usage: UsageMap }) => {
   const restart = useAtomSet(restartAtom)
   return (
@@ -68,7 +75,7 @@ const Processes = ({ worktree, usage }: { readonly worktree: WorktreeView; reado
           <div className="proc" key={name}>
             <span className={tone}>●</span>
             <span className={shared ? "shared" : ""}>{name}</span>
-            <span className={tone}>{view.state._tag.toLowerCase()}</span>
+            <span className={tone}>{stateLabel(view.state)}</span>
             <span className="stat dim">{run ? `#${run.run}` : ""}</span>
             <span className={shared ? "stat shared" : "stat"}>{formatCpu(use)}</span>
             <span className={shared ? "stat shared" : "stat"}>{formatMem(use)}</span>
@@ -79,10 +86,10 @@ const Processes = ({ worktree, usage }: { readonly worktree: WorktreeView; reado
                   {url.replace("http://", "")}
                 </a>
               ) : (
-                <span className="c-Failed">{"reason" in view.state ? view.state.reason : ""}</span>
+                <span className="c-Failed">{stateDetail(view.state) ?? ""}</span>
               )}
             </span>
-            {view._tag === "Task" ? (
+            {!canRestart(view) ? (
               <span />
             ) : (
               <button
@@ -114,7 +121,7 @@ const Branch = ({
   const stop = useAtomSet(stopAtom)
   const health = healthOf(worktree)
   const infra = Object.values(worktree.infra)
-  const infraReady = infra.filter((view) => view._tag === "InfraReady").length
+  const infraReady = infra.filter(isInfraReady).length
   const total = usageOfPids(usage, ownPidsOf(worktree))
   const url = mainUrl(worktree)
 
@@ -285,8 +292,8 @@ export const Home = ({ snapshot, usage }: { readonly snapshot: Snapshot; readonl
                 <div className="infra-row" key={item.key}>
                   <span className={`c-${item.view._tag}`}>●</span>
                   <span className="name">
-                    {"url" in item.view && item.view.url ? (
-                      <a href={item.view.url} target="_blank" rel="noreferrer">
+                    {infraUrl(item.view) ? (
+                      <a href={infraUrl(item.view)} target="_blank" rel="noreferrer">
                         {item.name}
                       </a>
                     ) : (

@@ -4,7 +4,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import { ForkyardClient } from "../src/Client.ts"
 import { defaultHome } from "../src/main-daemon.ts"
 import { AbsolutePath, ownerOfWorktree, ServiceName, WorktreeId } from "../src/Ids.ts"
-import { type EnvVar, isSettled, runOf, type Snapshot } from "../src/Model.ts"
+import { type EnvVar, isInfraReady, isSettled, runOf, ServiceState, type Snapshot, stateLabel, statePhase } from "../src/Model.ts"
 
 type Target = { readonly app: string; readonly project: string; readonly branch: string }
 
@@ -39,7 +39,20 @@ const apiRun = (snapshot: Snapshot, id: string) => {
   return view ? runOf(view.state) : undefined
 }
 
-const apiReady = (snapshot: Snapshot, id: string) => snapshot[wt(id)]?.services[ServiceName.make("api")]?.state._tag === "Ready"
+const isReady = ServiceState.match({
+  Waiting: () => false,
+  Preparing: () => false,
+  Starting: () => false,
+  Ready: () => true,
+  Restarting: () => false,
+  Done: () => false,
+  Failed: () => false
+})
+
+const apiReady = (snapshot: Snapshot, id: string) => {
+  const view = snapshot[wt(id)]?.services[ServiceName.make("api")]
+  return view !== undefined && isReady(view.state)
+}
 
 const url = (service: string, target: string) => `http://${service}.${target}.localhost`
 
@@ -125,7 +138,7 @@ const program = Effect.gen(function* () {
     (worktree) =>
       say(
         `    ${worktree.id.padEnd(26)} ${Object.entries(worktree.services)
-          .map(([name, service]) => `${name}:${service.state._tag.toLowerCase()}`)
+          .map(([name, service]) => `${name}:${stateLabel(service.state)}`)
           .join(" ")}`
       ),
     { discard: true }
@@ -307,7 +320,7 @@ const program = Effect.gen(function* () {
     Stream.filter((snap) =>
       ["dispatch-worker", "billing-worker", "notifications-worker"].every((name) => {
         const view = snap[wt(ratings)]?.services[ServiceName.make(name)]
-        return view?.state._tag === "Ready" && (runOf(view.state)?.run ?? 0) >= 2
+        return view !== undefined && isReady(view.state) && (runOf(view.state)?.run ?? 0) >= 2
       })
     ),
     Stream.runHead,
@@ -324,10 +337,10 @@ const program = Effect.gen(function* () {
   const nwNow = yield* snapshot
   const notUp = nwIds.flatMap((id) =>
     Object.entries(nwNow[wt(id)]?.services ?? {})
-      .filter(([, view]) => !["Ready", "Done"].includes(view.state._tag))
-      .map(([name, view]) => `${id}/${name} ${view.state._tag}`)
+      .filter(([, view]) => statePhase(view.state) !== "up")
+      .map(([name, view]) => `${id}/${name} ${stateLabel(view.state)}`)
   )
-  const nwInfra = nwIds.flatMap((id) => Object.values(nwNow[wt(id)]?.infra ?? {})).filter((view) => view._tag !== "InfraReady")
+  const nwInfra = nwIds.flatMap((id) => Object.values(nwNow[wt(id)]?.infra ?? {})).filter((view) => !isInfraReady(view))
   yield* check("every service on both branches is ready or done", notUp.length === 0, notUp.join(", ") || `${nwIds.length} branches`)
   yield* check("every infra resource and shared tool is ready", nwInfra.length === 0)
 

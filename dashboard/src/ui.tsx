@@ -4,8 +4,10 @@ import { AsyncResult } from "effect/reactivity"
 import { type ReactNode, useEffect, useRef, useSyncExternalStore } from "react"
 import type { ProcessOwner, RunId, ServiceName, WorktreeId } from "../../src/Ids.ts"
 import {
-  type InfraView,
-  type RunInfo,
+  infraLabel,
+  infraUrl,
+  InfraView,
+  RunInfo,
   serviceUrl,
   type ServiceView,
   type Snapshot,
@@ -44,7 +46,12 @@ export const Branch = ({ name }: { readonly name: string }) => (
   </span>
 )
 
-export const infraLabel = (view: InfraView) => view._tag.replace("Infra", "").toLowerCase()
+const infraTitle = (view: InfraView) =>
+  InfraView.match(view, {
+    InfraStarting: () => infraLabel(view),
+    InfraReady: () => infraLabel(view),
+    InfraFailed: ({ reason }) => reason
+  })
 
 const ChipBody = ({ name }: { readonly name: string }) => (
   <>
@@ -73,7 +80,7 @@ export const ServiceChip = ({ name, view }: { readonly name: string; readonly vi
 export const InfraChip = ({ name, view }: { readonly name: string; readonly view: InfraView }) => {
   const label = infraLabel(view)
   const title = view.scope === "shared" ? `${name} (shared)` : name
-  const url = view._tag === "InfraReady" ? view.url : undefined
+  const url = infraUrl(view)
 
   if (url)
     return (
@@ -82,7 +89,7 @@ export const InfraChip = ({ name, view }: { readonly name: string; readonly view
       </a>
     )
   return (
-    <span className={`chip s-${label}`} title={view._tag === "InfraFailed" ? view.reason : label}>
+    <span className={`chip s-${label}`} title={infraTitle(view)}>
       <ChipBody name={title} />
     </span>
   )
@@ -117,11 +124,11 @@ export const byProject = (snapshot: Snapshot) =>
 
 const time = (at: number) => DateTime.formatLocal(DateTime.makeUnsafe(at), { timeStyle: "medium" })
 
-const runLabel = (run: RunInfo) => {
-  if (run._tag === "Running") return `run #${run.n}, running since ${time(run.startedAt)}`
-  if (run._tag === "Stopped") return `run #${run.n}, stopped at ${time(run.endedAt)}`
-  return `run #${run.n}, exited ${run.exitCode} at ${time(run.endedAt)}`
-}
+const runLabel = RunInfo.match({
+  Running: (run) => `run #${run.n}, running since ${time(run.startedAt)}`,
+  Exited: (run) => `run #${run.n}, exited ${run.exitCode} at ${time(run.endedAt)}`,
+  Stopped: (run) => `run #${run.n}, stopped at ${time(run.endedAt)}`
+})
 
 const LogLines = ({ runId }: { readonly runId: RunId }) => {
   const result = useAtomValue(runLogAtom(runId))

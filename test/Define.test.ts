@@ -2,7 +2,7 @@ import { describe, expect, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { defineStack } from "../src/Define.ts"
 import { AbsolutePath, BranchSlug, Port, ProjectName, WorktreeId } from "../src/Ids.ts"
-import { watch, type Node, type Worktree } from "../src/Stack.ts"
+import { Node, watch, type Worktree } from "../src/Stack.ts"
 
 const worktree: Worktree = {
   id: WorktreeId.make("main.app"),
@@ -14,7 +14,10 @@ const worktree: Worktree = {
   proxyPort: Port.make(80)
 }
 
-const watchedGlobs = (node: Node) => (node._tag === "Service" ? [node.name, node.lifecycle.watch?.globs] : [])
+const watchedGlobs = Node.$match({
+  Service: (service): ReadonlyArray<unknown> => [service.name, service.lifecycle.watch?.globs],
+  Infra: () => []
+})
 
 describe("defineStack", () => {
   it.effect("keeps watch on every kind of service", () =>

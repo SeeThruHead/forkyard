@@ -1,19 +1,14 @@
 import { Box, Text, useInput } from "ink"
 import { type ReactNode, useMemo, useState } from "react"
 import type { EnvVar, InfraView, ServiceView, UsageMap, WorktreeView } from "../src/Model.ts"
-import { runOf, serviceUrl, viewLabel } from "../src/Model.ts"
-import { keyOfInfra, type Line, type Logs, separator } from "./Feeds.ts"
+import { infraLabel, infraUrl, runOf, serviceUrl, stateDetail, statePhase, viewLabel } from "../src/Model.ts"
+import { entriesOf, entryKey, serviceEntryOf, showsAllOutput, WorktreeEntry } from "../src/WorktreeEntry.ts"
+import type { Line, Logs } from "./Feeds.ts"
+import { separator } from "./Feeds.ts"
 import { ButtonBar } from "./ButtonBar.tsx"
 import { clickedButton, isClick, isMouseInput, isWheel, isWheelDown, type Mouse, place, useMouse } from "./Mouse.ts"
 import { formatCpu, formatMem, sharedLabel, usageFor } from "../src/Model.ts"
 import { keyColor, stateColor, theme } from "./Theme.ts"
-
-export type Entry =
-  | { readonly _tag: "All" }
-  | { readonly _tag: "Processes" }
-  | { readonly _tag: "Daemon" }
-  | { readonly _tag: "Infra"; readonly name: string; readonly view: InfraView }
-  | { readonly _tag: "Service"; readonly name: string; readonly view: ServiceView }
 
 type Props = {
   readonly worktree: WorktreeView
@@ -33,47 +28,39 @@ type Props = {
 const sidebarWidth = 40
 const firstRow = 3
 
-const entriesOf = (worktree: WorktreeView): ReadonlyArray<Entry> => [
-  { _tag: "All" },
-  { _tag: "Processes" },
-  ...Object.entries(worktree.infra).map(([name, view]): Entry => ({ _tag: "Infra", name, view })),
-  ...Object.entries(worktree.services).map(([name, view]): Entry => ({ _tag: "Service", name, view })),
-  { _tag: "Daemon" }
-]
-
-const keyOf = (entry: Entry) => {
-  if (entry._tag === "All") return "all"
-  if (entry._tag === "Processes") return "processes"
-  if (entry._tag === "Daemon") return "forkyard"
-  if (entry._tag === "Infra") return keyOfInfra(entry.name)
-  return entry.name
-}
-
 type Look = { readonly label: string; readonly icon: string; readonly color: string; readonly state: string }
 
-const lookOf = (entry: Entry): Look => {
-  if (entry._tag === "All") return { label: "all output", icon: "◆", color: theme.accent, state: "" }
-  if (entry._tag === "Processes") return { label: "processes", icon: "▦", color: theme.accent, state: "" }
-  if (entry._tag === "Daemon") return { label: "forkyard", icon: "⚙", color: theme.muted, state: "daemon" }
-  if (entry._tag === "Infra") return { label: entry.name, icon: "◇", color: stateColor(entry.view._tag), state: entry.view.scope }
-  return { label: entry.name, icon: "●", color: stateColor(entry.view.state._tag), state: viewLabel(entry.view) }
-}
+const lookOf = WorktreeEntry.$match({
+  All: (): Look => ({ label: "all output", icon: "◆", color: theme.accent, state: "" }),
+  Processes: (): Look => ({ label: "processes", icon: "▦", color: theme.accent, state: "" }),
+  Daemon: (): Look => ({ label: "forkyard", icon: "⚙", color: theme.muted, state: "daemon" }),
+  Infra: ({ name, view }): Look => ({ label: name, icon: "◇", color: stateColor(view), state: view.scope }),
+  Service: ({ name, view }): Look => ({ label: name, icon: "●", color: stateColor(view.state), state: viewLabel(view) })
+})
 
 const pad = (text: string, width: number) => (text.length > width ? `${text.slice(0, width - 1)}…` : text.padEnd(width))
 
-const linesFor = (entry: Entry, logs: Logs, daemon: ReadonlyArray<Line>): ReadonlyArray<Line> => {
-  if (entry._tag === "Daemon") return daemon
-  if (entry._tag !== "All") return logs.byKey[keyOf(entry)] ?? []
-  return Object.values(logs.byKey)
+const allLines = (logs: Logs): ReadonlyArray<Line> =>
+  Object.values(logs.byKey)
     .flat()
     .filter((line) => !separator(line.text))
     .sort((a, b) => a.at - b.at)
     .slice(-5000)
+
+const linesFor = (entry: WorktreeEntry, logs: Logs, daemon: ReadonlyArray<Line>): ReadonlyArray<Line> => {
+  const ofEntry = (): ReadonlyArray<Line> => logs.byKey[entryKey(entry)] ?? []
+  return WorktreeEntry.$match(entry, {
+    All: () => allLines(logs),
+    Processes: ofEntry,
+    Daemon: () => daemon,
+    Infra: ofEntry,
+    Service: ofEntry
+  })
 }
 
 const matches = (filter: string) => (line: Line) => filter === "" || line.text.toLowerCase().includes(filter.toLowerCase())
 
-const EntryRow = ({ entry, selected }: { readonly entry: Entry; readonly selected: boolean }) => {
+const EntryRow = ({ entry, selected }: { readonly entry: WorktreeEntry; readonly selected: boolean }) => {
   const { label, icon, color, state } = lookOf(entry)
   return (
     <Text wrap="truncate" {...(selected ? { backgroundColor: theme.selectedBg } : {})}>
@@ -81,7 +68,7 @@ const EntryRow = ({ entry, selected }: { readonly entry: Entry; readonly selecte
       <Text color={theme.text} bold={selected}>
         {pad(label, 22)}
       </Text>
-      <Text color={entry._tag === "Service" ? color : theme.faint}>{pad(state, 11)}</Text>
+      <Text color={serviceEntryOf(entry) ? color : theme.faint}>{pad(state, 11)}</Text>
     </Text>
   )
 }
@@ -127,9 +114,9 @@ const InfraLine = ({ name, view }: { readonly name: string; readonly view: Infra
   <Text wrap="truncate">
     <Text color={theme.text}>{pad(name, 22)}</Text>
     <Text color={theme.muted}>{pad("infra", 8)}</Text>
-    <Text color={stateColor(view._tag)}>{pad(view._tag.replace("Infra", "").toLowerCase(), 12)}</Text>
+    <Text color={stateColor(view)}>{pad(infraLabel(view), 12)}</Text>
     <Text color={theme.muted}>{pad(view.scope, 37)}</Text>
-    <Text color={theme.accent}>{"url" in view ? (view.url ?? "") : ""}</Text>
+    <Text color={theme.accent}>{infraUrl(view) ?? ""}</Text>
   </Text>
 )
 
@@ -137,18 +124,18 @@ const ServiceLine = ({ name, view, usage }: { readonly name: string; readonly vi
   const run = runOf(view.state)
   const use = run ? usageFor(usage, run.pid) : undefined
   const shared = sharedLabel(view)
-  const note = [shared, serviceUrl(view) ?? ("reason" in view.state ? view.state.reason : "")].filter(Boolean).join("  ")
+  const note = [shared, serviceUrl(view) ?? stateDetail(view.state) ?? ""].filter(Boolean).join("  ")
   const figures = shared ? theme.shared : theme.text
   return (
     <Text wrap="truncate">
       <Text color={shared ? theme.shared : theme.text}>{pad(name, 22)}</Text>
       <Text color={theme.muted}>{pad(view._tag.toLowerCase(), 8)}</Text>
-      <Text color={shared ? theme.shared : stateColor(view.state._tag)}>{pad(viewLabel(view), 12)}</Text>
+      <Text color={shared ? theme.shared : stateColor(view.state)}>{pad(viewLabel(view), 12)}</Text>
       <Text color={theme.muted}>{pad(run ? `#${run.run}` : "", 6)}</Text>
       <Text color={theme.muted}>{pad(run ? String(run.pid) : "", 8)}</Text>
       <Text color={figures}>{pad(formatCpu(use), 7)}</Text>
       <Text color={figures}>{pad(formatMem(use), 9)}</Text>
-      <Text color={view.state._tag === "Failed" ? theme.failed : theme.accent}>{note}</Text>
+      <Text color={statePhase(view.state) === "failed" ? theme.failed : theme.accent}>{note}</Text>
     </Text>
   )
 }
@@ -189,14 +176,14 @@ export const Worktree = ({
   const [notice, setNotice] = useState("")
 
   const entries = entriesOf(worktree)
-  const entry = entries[Math.min(selected, entries.length - 1)] ?? { _tag: "All" }
+  const entry = entries[Math.min(selected, entries.length - 1)] ?? WorktreeEntry.All()
   const visible = useMemo(() => linesFor(entry, logs, daemon).filter(matches(filter)), [entry, logs, daemon, filter])
   const height = Math.max(5, rows - 6)
   const end = Math.max(0, visible.length - scroll)
   const shown = visible.slice(Math.max(0, end - height), end)
   const listRows = Math.max(3, rows - 4)
   const listOffset = Math.max(0, selected - (listRows - 1))
-  const service = entry._tag === "Service" ? entry : undefined
+  const service = serviceEntryOf(entry)
 
   const select = (index: number) => {
     if (index < 0 || index >= entries.length) return
@@ -274,19 +261,23 @@ export const Worktree = ({
     if (input === "G") return setScroll(0)
   })
 
-  const detail = service
-    ? [serviceUrl(service.view), "reason" in service.view.state ? service.view.state.reason : undefined].filter(Boolean).join("  ")
-    : ""
+  const detail = service ? [serviceUrl(service.view), stateDetail(service.view.state)].filter(Boolean).join("  ") : ""
+  const logView = () => (
+    <Box flexDirection="column">
+      {shown.map((line, index) => (
+        <LogLine key={index} line={line} showKey={showsAllOutput(entry)} filter={filter} />
+      ))}
+    </Box>
+  )
   const main = () => {
     if (env) return <EnvTable vars={env} />
-    if (entry._tag === "Processes") return <ProcessTable worktree={worktree} usage={usage} />
-    return (
-      <Box flexDirection="column">
-        {shown.map((line, index) => (
-          <LogLine key={index} line={line} showKey={entry._tag === "All"} filter={filter} />
-        ))}
-      </Box>
-    )
+    return WorktreeEntry.$match(entry, {
+      All: logView,
+      Processes: () => <ProcessTable worktree={worktree} usage={usage} />,
+      Daemon: logView,
+      Infra: logView,
+      Service: logView
+    })
   }
 
   return (
@@ -318,7 +309,7 @@ export const Worktree = ({
           overflow="hidden"
         >
           {entries.slice(listOffset, listOffset + listRows).map((item, index) => (
-            <EntryRow key={keyOf(item)} entry={item} selected={index + listOffset === selected} />
+            <EntryRow key={entryKey(item)} entry={item} selected={index + listOffset === selected} />
           ))}
         </Box>
         <Box

@@ -1,24 +1,25 @@
-import { Clock, Effect, FiberMap, Ref, Stream } from "effect"
+import { Clock, Data, Effect, FiberMap, Ref, Stream } from "effect"
 import { ForkyardClient } from "../src/Client.ts"
 import { ownerOfInfra, type RunId, type WorktreeId } from "../src/Ids.ts"
-import { type InfraView, runOf, type ServiceView, type Snapshot, type UsageMap, type WorktreeView } from "../src/Model.ts"
+import { keyOfInfra } from "../src/WorktreeEntry.ts"
+import { InfraView, runOf, type ServiceView, type Snapshot, type UsageMap, type WorktreeView } from "../src/Model.ts"
 
 export type Line = { readonly key: string; readonly at: number; readonly text: string }
 
 export type Logs = { readonly byKey: Readonly<Record<string, ReadonlyArray<Line>>> }
 
-export type LogAction = { readonly _tag: "Lines"; readonly key: string; readonly lines: ReadonlyArray<Line> } | { readonly _tag: "Reset" }
+export type LogAction = Data.TaggedEnum<{ Lines: { readonly key: string; readonly lines: ReadonlyArray<Line> }; Reset: {} }>
+export const LogAction = Data.taggedEnum<LogAction>()
 
 const keepPerService = 2000
 
 export const emptyLogs: Logs = { byKey: {} }
 
-export const logsReducer = (logs: Logs, action: LogAction): Logs => {
-  if (action._tag === "Reset") return emptyLogs
-  return { byKey: { ...logs.byKey, [action.key]: [...(logs.byKey[action.key] ?? []), ...action.lines].slice(-keepPerService) } }
-}
-
-export const keyOfInfra = (name: string) => `infra:${name}`
+export const logsReducer = (logs: Logs, action: LogAction): Logs =>
+  LogAction.$match(action, {
+    Lines: ({ key, lines }) => ({ byKey: { ...logs.byKey, [key]: [...(logs.byKey[key] ?? []), ...lines].slice(-keepPerService) } }),
+    Reset: () => emptyLogs
+  })
 
 export const separator = (text: string) => text.startsWith("── ")
 
@@ -98,13 +99,19 @@ export const worktreeLogFeed = Effect.fn("Tui.worktreeLogFeed")(function* (id: W
     return startIfNew(name, String(run.runId), followRun(sink, name, run.runId, `run #${run.run}, pid ${run.pid}`))
   }
 
-  const followInfra = ([name, view]: readonly [string, InfraView]) => {
-    if (view._tag !== "InfraReady") return Effect.void
-    const start = latestInfraRun(name, view.instance).pipe(
-      Effect.flatMap((run) => (run ? followRun(sink, keyOfInfra(name), run.id, `${view.instance}, run #${run.n}`) : Effect.void))
+  const followReadyInfra = (name: string, instance: string) => {
+    const start = latestInfraRun(name, instance).pipe(
+      Effect.flatMap((run) => (run ? followRun(sink, keyOfInfra(name), run.id, `${instance}, run #${run.n}`) : Effect.void))
     )
-    return startIfNew(keyOfInfra(name), view.instance, start)
+    return startIfNew(keyOfInfra(name), instance, start)
   }
+
+  const followInfra = ([name, view]: readonly [string, InfraView]) =>
+    InfraView.match(view, {
+      InfraStarting: () => Effect.void,
+      InfraReady: (ready) => followReadyInfra(name, ready.instance),
+      InfraFailed: () => Effect.void
+    })
 
   const follow = (worktree: WorktreeView | undefined) => {
     if (!worktree) return Effect.void

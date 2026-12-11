@@ -1,15 +1,15 @@
 import { Box, render, Text, useApp, useStdout } from "ink"
-import { type Context, Effect, Fiber, Schema } from "effect"
+import { type Context, type Data, Effect, Fiber, Schema } from "effect"
 import { type ReactElement, useEffect, useReducer, useState } from "react"
 import { spawn } from "node:child_process"
 import { ForkyardClient } from "../src/Client.ts"
 import { openUrlCommand } from "../src/platform/Os.ts"
 import { type AbsolutePath, ServiceName, type WorktreeId } from "../src/Ids.ts"
 import type { EnvVar, Snapshot, UsageMap } from "../src/Model.ts"
-import { daemonFeed, emptyLogs, type Line, logsReducer, reconnecting, statusFeed, usageFeed, worktreeLogFeed } from "./Feeds.ts"
+import { daemonFeed, emptyLogs, type Line, LogAction, logsReducer, reconnecting, statusFeed, usageFeed, worktreeLogFeed } from "./Feeds.ts"
 import { Home } from "./Home.tsx"
 import { useMouseMode } from "./Mouse.ts"
-import type { View } from "./View.ts"
+import { View } from "./View.ts"
 import { NotRunning } from "./NotRunning.tsx"
 import { theme } from "./Theme.ts"
 import { Worktree } from "./Worktree.tsx"
@@ -36,11 +36,18 @@ const useRows = () => {
 
 type AppProps = { readonly context: Context.Context<ForkyardClient>; readonly initial: View }
 
-const shownWorktree = (view: View, snapshot: Snapshot): WorktreeId | undefined => {
-  if (view._tag === "Worktree") return view.id
-  if (view._tag === "Home") return undefined
-  return Object.values(snapshot).find((worktree) => worktree.root === view.root)?.id
-}
+const shownWorktree = (view: View, snapshot: Snapshot): WorktreeId | undefined =>
+  View.$match(view, {
+    Home: () => undefined,
+    Worktree: ({ id }) => id,
+    Checkout: ({ root }) => Object.values(snapshot).find((worktree) => worktree.root === root)?.id
+  })
+
+const checkoutOf = View.$match({
+  Home: () => undefined,
+  Worktree: () => undefined,
+  Checkout: (checkout): Data.TaggedEnum.Value<View, "Checkout"> | undefined => checkout
+})
 
 const App = ({ context, initial }: AppProps) => {
   const { exit } = useApp()
@@ -83,12 +90,12 @@ const App = ({ context, initial }: AppProps) => {
   const worktreeId = shownWorktree(view, snapshot)
 
   useEffect(() => {
-    dispatch({ _tag: "Reset" })
+    dispatch(LogAction.Reset())
     if (!worktreeId) return
     const fiber = run(
       reconnecting(
-        worktreeLogFeed(worktreeId, (key, lines) => dispatch({ _tag: "Lines", key, lines })),
-        { start: () => dispatch({ _tag: "Reset" }), lost: () => undefined }
+        worktreeLogFeed(worktreeId, (key, lines) => dispatch(LogAction.Lines({ key, lines }))),
+        { start: () => dispatch(LogAction.Reset()), lost: () => undefined }
       )
     )
     return () => {
@@ -104,7 +111,7 @@ const App = ({ context, initial }: AppProps) => {
   const switchBy = (step: number) => {
     if (!worktreeId) return
     const next = ids[(ids.indexOf(worktreeId) + step + ids.length) % ids.length]
-    if (next) setView({ _tag: "Worktree", id: next })
+    if (next) setView(View.Worktree({ id: next }))
   }
   const stop = (id: WorktreeId) => run(ForkyardClient.use((forkyard) => forkyard.Down({ id })))
   const restart = (id: WorktreeId) => (service: string) =>
@@ -138,14 +145,16 @@ const App = ({ context, initial }: AppProps) => {
       </Text>
     )
 
-  if (view._tag === "Checkout" && !worktree)
+  const checkout = checkoutOf(view)
+
+  if (checkout && !worktree)
     return framed(
       <NotRunning
-        root={view.root}
-        branch={view.branch}
+        root={checkout.root}
+        branch={checkout.branch}
         rows={rows}
-        onStart={() => start(view.root, view.branch)}
-        onBack={() => setView({ _tag: "Home" })}
+        onStart={() => start(checkout.root, checkout.branch)}
+        onBack={() => setView(View.Home())}
         onQuit={exit}
       />
     )
@@ -160,7 +169,7 @@ const App = ({ context, initial }: AppProps) => {
         daemon={daemon}
         rows={rows}
         position={`${worktree.project} branch ${ids.indexOf(worktreeId) + 1} of ${ids.length}`}
-        onBack={() => setView({ _tag: "Home" })}
+        onBack={() => setView(View.Home())}
         onSwitch={switchBy}
         onRestart={restart(worktreeId)}
         onEnv={envOf(worktreeId)}
@@ -175,7 +184,7 @@ const App = ({ context, initial }: AppProps) => {
       usage={usage}
       daemon={daemon}
       rows={rows}
-      onOpen={(id: WorktreeId) => setView({ _tag: "Worktree", id })}
+      onOpen={(id: WorktreeId) => setView(View.Worktree({ id }))}
       onStop={stop}
       onDashboard={() => run(ForkyardClient.use((forkyard) => forkyard.Info()).pipe(Effect.map((info) => openUrl(info.dashboard))))}
       onQuit={exit}

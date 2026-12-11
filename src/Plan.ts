@@ -1,15 +1,18 @@
 import { Array, Effect, Graph, Option, Schema } from "effect"
-import type { Node } from "./Stack.ts"
+import { Node } from "./Stack.ts"
 
 export class PlanError extends Schema.TaggedError<PlanError>()("PlanError", {
   message: Schema.String
 }) {}
 
-export const nodeName = (node: Node): string => (node._tag === "Service" ? node.name : node.spec.name)
+export const nodeName = Node.$match({ Service: (service): string => service.name, Infra: (infra): string => infra.spec.name })
 
-const dependencies = (node: Node): ReadonlyArray<string> => (node._tag === "Service" ? [...node.uses, ...node.after] : [])
+const dependencies = Node.$match({
+  Service: (service): ReadonlyArray<string> => [...service.uses, ...service.after],
+  Infra: (): ReadonlyArray<string> => []
+})
 
-const calls = (node: Node): ReadonlyArray<string> => (node._tag === "Service" ? node.calls : [])
+const calls = Node.$match({ Service: (service): ReadonlyArray<string> => service.calls, Infra: (): ReadonlyArray<string> => [] })
 
 const unknownDependencies = (nodes: ReadonlyArray<Node>) => {
   const names = nodes.map(nodeName)

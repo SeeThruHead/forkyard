@@ -1,7 +1,7 @@
 import { Array, Clock, Context, Effect, Layer, Schema, type Scope } from "effect"
 import { SqlClient } from "effect/sql"
 import { Pid, ProcessOwner, RunId, RunNumber } from "./Ids.ts"
-import type { RunInfo, RunLine } from "./Model.ts"
+import { RunInfo, type RunLine } from "./Model.ts"
 
 const RunRow = Schema.Struct({
   id: RunId,
@@ -32,9 +32,9 @@ const toInfo = (row: RunRow): RunInfo => {
     startedAt: row.started_at
   }
 
-  if (row.ended_at === null) return { _tag: "Running", ...base }
-  if (row.exit_code === null) return { _tag: "Stopped", ...base, endedAt: row.ended_at }
-  return { _tag: "Exited", ...base, endedAt: row.ended_at, exitCode: row.exit_code }
+  if (row.ended_at === null) return RunInfo.cases.Running.make(base)
+  if (row.exit_code === null) return RunInfo.cases.Stopped.make({ ...base, endedAt: row.ended_at })
+  return RunInfo.cases.Exited.make({ ...base, endedAt: row.ended_at, exitCode: row.exit_code })
 }
 
 type NewRun = {

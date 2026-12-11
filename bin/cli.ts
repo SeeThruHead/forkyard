@@ -8,9 +8,20 @@ import { defaultHome, runDaemon } from "../src/main-daemon.ts"
 import { packageVersion, protocolVersion } from "../src/Package.ts"
 import { layer as osLayer, Os, unsupportedHere } from "../src/platform/Os.ts"
 import { findStackFile, stackFileLocations } from "../src/StackFile.ts"
-import type { View } from "../tui/View.ts"
+import { View } from "../tui/View.ts"
 import * as Service from "./service.ts"
-import { type EnvVar, isSettled, runOf, serviceUrl, type Snapshot, stateDetail, viewLabel, type WorktreeView } from "../src/Model.ts"
+import {
+  type EnvVar,
+  infraLabel,
+  infraUrl,
+  isSettled,
+  runOf,
+  serviceUrl,
+  type Snapshot,
+  stateDetail,
+  viewLabel,
+  type WorktreeView
+} from "../src/Model.ts"
 
 const home = Config.String("FORKYARD_HOME").pipe(Config.withDefault(defaultHome))
 
@@ -70,8 +81,7 @@ const branchOf = Effect.fn("branchOf")(function* (root: string) {
 
 const describe = (worktree: WorktreeView) => {
   const infra = Object.entries(worktree.infra).map(
-    ([name, view]) =>
-      `  ${name.padEnd(14)} ${view._tag.replace("Infra", "").toLowerCase().padEnd(10)} ${"url" in view ? (view.url ?? "") : ""}`
+    ([name, view]) => `  ${name.padEnd(14)} ${infraLabel(view).padEnd(10)} ${infraUrl(view) ?? ""}`
   )
   const services = Object.entries(worktree.services).map(
     ([name, view]) =>
@@ -240,7 +250,8 @@ const logs = Command.make("logs", { service: serviceArgument }, ({ service }) =>
     const forkyard = yield* ForkyardClient
     const worktree = yield* runningHere()
     const name = yield* parseService(service)
-    const run = runOf(worktree.services[name]?.state ?? { _tag: "Waiting" })
+    const state = worktree.services[name]?.state
+    const run = state ? runOf(state) : undefined
 
     if (!run) return yield* Console.log(`${service} has not started yet`)
 
@@ -269,7 +280,7 @@ const startTarget = Effect.fn("startTarget")(function* () {
 })
 
 const startingView = (checkout: { readonly root: AbsolutePath; readonly branch: string } | undefined): View =>
-  checkout ? { _tag: "Checkout", ...checkout } : { _tag: "Home" }
+  checkout ? View.Checkout(checkout) : View.Home()
 
 class TuiUnavailable extends Schema.TaggedError<TuiUnavailable>()("TuiUnavailable", { message: Schema.String }) {}
 

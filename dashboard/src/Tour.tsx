@@ -1,6 +1,6 @@
 import { type ReactNode, useState } from "react"
 import { InfraName, ownerOfWorktree, type RunId, ServiceName } from "../../src/Ids.ts"
-import { runOf, type Snapshot, type WorktreeView } from "../../src/Model.ts"
+import { infraUrl, runOf, type Snapshot, stateLabel, type WorktreeView } from "../../src/Model.ts"
 import { Branch, branchOrder, EnvTable, Frames, InfraChips, Logs, RestartButton, ServiceChips } from "./ui.tsx"
 
 type Step = {
@@ -18,7 +18,7 @@ const Missing = ({ what }: { readonly what: string }) => <p className="empty">{w
 
 const versionOf = (worktree: WorktreeView, service: ServiceName) => {
   const view = worktree.services[service]
-  return view ? `${runOf(view.state)?.run ?? 0}-${view.state._tag}` : "none"
+  return view ? `${runOf(view.state)?.run ?? 0}-${stateLabel(view.state)}` : "none"
 }
 
 const LiveLogs = ({ worktree, service }: { readonly worktree: WorktreeView; readonly service: ServiceName }) => {
@@ -35,7 +35,7 @@ const web = ServiceName.make("web")
 
 const TemporalLink = ({ worktree }: { readonly worktree: WorktreeView }) => {
   const view = worktree.infra[InfraName.make("temporal")]
-  const url = view?._tag === "InfraReady" ? view.url : undefined
+  const url = view ? infraUrl(view) : undefined
   return url ? (
     <a href={url} target="_blank" rel="noreferrer">
       Temporal UI

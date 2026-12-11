@@ -1,4 +1,4 @@
-import { Context, type Duration, Effect, Predicate, Ref, Schema, type Scope } from "effect"
+import { Context, Data, type Duration, Effect, Predicate, Ref, Schema, type Scope } from "effect"
 import type { EnvSource } from "./EnvSource.ts"
 import type { InputsHook } from "./Inputs.ts"
 import {
@@ -97,20 +97,23 @@ export type InfraSpec = {
   }
 }
 
-export type Exposure = { readonly _tag: "Routed"; readonly health: string } | { readonly _tag: "Internal" }
+export type Exposure = Data.TaggedEnum<{ Routed: { readonly health: string }; Internal: {} }>
+export const Exposure = Data.taggedEnum<Exposure>()
 
-export type Readiness = { readonly _tag: "Started" } | { readonly _tag: "Healthy" } | { readonly _tag: "LogLine"; readonly pattern: RegExp }
+export type Readiness = Data.TaggedEnum<{ Started: {}; Healthy: {}; LogLine: { readonly pattern: RegExp } }>
+export const Readiness = Data.taggedEnum<Readiness>()
 
 export type OnExit = "restart" | "restart-on-failure" | "stop"
 
 export type Watch = { readonly globs: ReadonlyArray<string>; readonly debounce: Duration.Input }
 
-export type Lifecycle =
-  | { readonly _tag: "LongRunning"; readonly ready: Readiness; readonly onExit: OnExit; readonly watch: Watch | undefined }
-  | { readonly _tag: "RunOnce"; readonly watch: Watch | undefined }
+export type Lifecycle = Data.TaggedEnum<{
+  LongRunning: { readonly ready: Readiness; readonly onExit: OnExit; readonly watch: Watch | undefined }
+  RunOnce: { readonly watch: Watch | undefined }
+}>
+export const Lifecycle = Data.taggedEnum<Lifecycle>()
 
-export type ServiceNode = {
-  readonly _tag: "Service"
+type ServiceFields = {
   readonly name: ServiceName
   readonly run: Run
   readonly cwd: string
@@ -127,12 +130,12 @@ export type ServiceNode = {
   readonly lifecycle: Lifecycle
 }
 
-export type InfraNode = {
-  readonly _tag: "Infra"
-  readonly spec: InfraSpec
-}
+export type Node = Data.TaggedEnum<{ Service: ServiceFields; Infra: { readonly spec: InfraSpec } }>
+export const Node = Data.taggedEnum<Node>()
 
-export type Node = ServiceNode | InfraNode
+export type ServiceNode = Data.TaggedEnum.Value<Node, "Service">
+
+export type InfraNode = Data.TaggedEnum.Value<Node, "Infra">
 
 export const hostOf = (worktree: Worktree, name: string) => `${name}.${worktree.domain}`
 
@@ -185,7 +188,7 @@ export const shell = (script: string): Run => ({ shell: script })
 
 export const toRun = (run: string | Run): Run => (Predicate.isString(run) ? shell(run) : run)
 
-export const logLine = (pattern: RegExp): Readiness => ({ _tag: "LogLine", pattern })
+export const logLine = (pattern: RegExp): Readiness => Readiness.LogLine({ pattern })
 
 export const watch = (...globs: ReadonlyArray<string>): Watch => ({ globs, debounce: "300 millis" })
 
@@ -195,10 +198,12 @@ const serviceName = (name: string) =>
   )
 
 const toReadiness = (ready: "started" | "healthy" | Readiness): Readiness => {
-  if (ready === "started") return { _tag: "Started" }
-  if (ready === "healthy") return { _tag: "Healthy" }
+  if (ready === "started") return Readiness.Started()
+  if (ready === "healthy") return Readiness.Healthy()
   return ready
 }
+
+const needsRoute = Readiness.$match({ Started: () => false, Healthy: () => true, LogLine: () => false })
 
 const invalid = (name: string, problem: string) => new ConfigError({ message: `${name}: ${problem}` })
 
@@ -208,7 +213,7 @@ const runOnceShape = (
 ): Effect.Effect<{ readonly exposure: Exposure; readonly lifecycle: Lifecycle }, ConfigError> => {
   if (props.route) return Effect.fail(invalid(name, "a process that runs once cannot have a route"))
   if (props.onExit) return Effect.fail(invalid(name, "a process that runs once has no onExit policy, it is not restarted"))
-  return Effect.succeed({ exposure: { _tag: "Internal" }, lifecycle: { _tag: "RunOnce", watch: props.watch } })
+  return Effect.succeed({ exposure: Exposure.Internal(), lifecycle: Lifecycle.RunOnce({ watch: props.watch }) })
 }
 
 const longRunningShape = (
@@ -217,10 +222,11 @@ const longRunningShape = (
   requested: "started" | "healthy" | Readiness | undefined
 ): Effect.Effect<{ readonly exposure: Exposure; readonly lifecycle: Lifecycle }, ConfigError> => {
   const ready = toReadiness(requested ?? (props.route ? "healthy" : "started"))
-  const exposure: Exposure = props.route ? { _tag: "Routed", health: props.health ?? "/health" } : { _tag: "Internal" }
-
-  if (ready._tag === "Healthy" && exposure._tag === "Internal") return Effect.fail(invalid(name, "a health check needs a route"))
-  return Effect.succeed({ exposure, lifecycle: { _tag: "LongRunning", ready, onExit: props.onExit ?? "restart", watch: props.watch } })
+  if (!props.route && needsRoute(ready)) return Effect.fail(invalid(name, "a health check needs a route"))
+  return Effect.succeed({
+    exposure: props.route ? Exposure.Routed({ health: props.health ?? "/health" }) : Exposure.Internal(),
+    lifecycle: Lifecycle.LongRunning({ ready, onExit: props.onExit ?? "restart", watch: props.watch })
+  })
 }
 
 const shapeOf = (name: string, props: ProcessProps) =>
@@ -232,22 +238,23 @@ const declare = Effect.fn("Service.process")(function* (rawName: string, props: 
   const name = yield* serviceName(rawName)
   const shape = yield* shapeOf(name, props)
 
-  yield* builder.add({
-    _tag: "Service",
-    name,
-    run: toRun(props.run),
-    cwd: props.cwd ?? ".",
-    env: props.env ?? {},
-    envFrom: props.envFrom ?? [],
-    uses: [...new Set([...(props.uses ?? []), ...(props.consumes ?? [])].map((ref) => ref.infra))],
-    consumes: (props.consumes ?? []).map((ref) => ref.infra),
-    prepares: (props.prepares ?? []).map((ref) => ref.infra),
-    after: (props.after ?? []).map((ref) => ref.service),
-    calls: (props.calls ?? []).map((ref) => ref.service),
-    ports: props.ports ?? [],
-    ...(props.stopTimeout ? { stopTimeout: props.stopTimeout } : {}),
-    ...shape
-  })
+  yield* builder.add(
+    Node.Service({
+      name,
+      run: toRun(props.run),
+      cwd: props.cwd ?? ".",
+      env: props.env ?? {},
+      envFrom: props.envFrom ?? [],
+      uses: [...new Set([...(props.uses ?? []), ...(props.consumes ?? [])].map((ref) => ref.infra))],
+      consumes: (props.consumes ?? []).map((ref) => ref.infra),
+      prepares: (props.prepares ?? []).map((ref) => ref.infra),
+      after: (props.after ?? []).map((ref) => ref.service),
+      calls: (props.calls ?? []).map((ref) => ref.service),
+      ports: props.ports ?? [],
+      ...(props.stopTimeout ? { stopTimeout: props.stopTimeout } : {}),
+      ...shape
+    })
+  )
 
   return { service: name, url: urlOf(worktree, name) }
 })
@@ -271,7 +278,7 @@ export const url = (rawName: string) => serviceRef(rawName).pipe(Effect.map((ref
 export const Infra = Effect.fn("Infra")(function* (spec: InfraSpec) {
   const builder = yield* StackBuilder
 
-  yield* builder.add({ _tag: "Infra", spec })
+  yield* builder.add(Node.Infra({ spec }))
 
   return { infra: spec.name }
 })

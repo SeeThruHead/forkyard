@@ -2,24 +2,24 @@ import { describe, expect, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { plan } from "../src/Plan.ts"
 import { ServiceName } from "../src/Ids.ts"
-import type { Node, ServiceNode } from "../src/Stack.ts"
+import { Exposure, Lifecycle, Node, Readiness, type ServiceNode } from "../src/Stack.ts"
 
-const service = (name: string, after: ReadonlyArray<string> = []): ServiceNode => ({
-  _tag: "Service",
-  name: ServiceName.make(name),
-  run: { command: "node", args: [] },
-  cwd: ".",
-  env: {},
-  envFrom: [],
-  uses: [],
-  after: after.map((dependency) => ServiceName.make(dependency)),
-  ports: [],
-  consumes: [],
-  prepares: [],
-  calls: [],
-  exposure: { _tag: "Internal" },
-  lifecycle: { _tag: "LongRunning", ready: { _tag: "Started" }, onExit: "restart", watch: undefined }
-})
+const service = (name: string, after: ReadonlyArray<string> = []): ServiceNode =>
+  Node.Service({
+    name: ServiceName.make(name),
+    run: { command: "node", args: [] },
+    cwd: ".",
+    env: {},
+    envFrom: [],
+    uses: [],
+    after: after.map((dependency) => ServiceName.make(dependency)),
+    ports: [],
+    consumes: [],
+    prepares: [],
+    calls: [],
+    exposure: Exposure.Internal(),
+    lifecycle: Lifecycle.LongRunning({ ready: Readiness.Started(), onExit: "restart", watch: undefined })
+  })
 
 describe("Plan", () => {
   it.effect("orders services after their dependencies", () =>

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest"
 import { InfraName, ServiceName } from "../src/Ids.ts"
 import { demandedNames, localNames } from "../src/Placement.ts"
-import type { ServiceNode } from "../src/Stack.ts"
+import { Exposure, Lifecycle, Node, Readiness, type ServiceNode } from "../src/Stack.ts"
 
 type Shape = {
   readonly after?: ReadonlyArray<string>
@@ -12,24 +12,24 @@ type Shape = {
   readonly prepares?: ReadonlyArray<string>
 }
 
-const node = (name: string, shape: Shape = {}): ServiceNode => ({
-  _tag: "Service",
-  name: ServiceName.make(name),
-  run: { shell: name },
-  cwd: ".",
-  env: {},
-  envFrom: [],
-  uses: ["telemetry", ...(shape.uses ?? []), ...(shape.consumes ?? [])].map((infra) => InfraName.make(infra)),
-  consumes: (shape.consumes ?? []).map((infra) => InfraName.make(infra)),
-  prepares: (shape.prepares ?? []).map((infra) => InfraName.make(infra)),
-  after: (shape.after ?? []).map((dependency) => ServiceName.make(dependency)),
-  calls: (shape.calls ?? []).map((callee) => ServiceName.make(callee)),
-  ports: [],
-  exposure: { _tag: "Internal" },
-  lifecycle: shape.task
-    ? { _tag: "RunOnce", watch: undefined }
-    : { _tag: "LongRunning", ready: { _tag: "Started" }, onExit: "restart", watch: undefined }
-})
+const node = (name: string, shape: Shape = {}): ServiceNode =>
+  Node.Service({
+    name: ServiceName.make(name),
+    run: { shell: name },
+    cwd: ".",
+    env: {},
+    envFrom: [],
+    uses: ["telemetry", ...(shape.uses ?? []), ...(shape.consumes ?? [])].map((infra) => InfraName.make(infra)),
+    consumes: (shape.consumes ?? []).map((infra) => InfraName.make(infra)),
+    prepares: (shape.prepares ?? []).map((infra) => InfraName.make(infra)),
+    after: (shape.after ?? []).map((dependency) => ServiceName.make(dependency)),
+    calls: (shape.calls ?? []).map((callee) => ServiceName.make(callee)),
+    ports: [],
+    exposure: Exposure.Internal(),
+    lifecycle: shape.task
+      ? Lifecycle.RunOnce({ watch: undefined })
+      : Lifecycle.LongRunning({ ready: Readiness.Started(), onExit: "restart", watch: undefined })
+  })
 
 const shop = [
   node("install", { task: true }),

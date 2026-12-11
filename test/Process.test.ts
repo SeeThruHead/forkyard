@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Effect, Ref } from "effect"
 import { AbsolutePath, BranchSlug, Port, ProjectName, WorktreeId } from "../src/Ids.ts"
-import { bun, CurrentWorktree, logLine, type Node, node, Service, StackBuilder, tsNode, watch, type Worktree } from "../src/Stack.ts"
+import { bun, CurrentWorktree, logLine, Node, node, type Run, Service, StackBuilder, tsNode, watch, type Worktree } from "../src/Stack.ts"
 
 const worktree: Worktree = {
   id: WorktreeId.make("main.app"),
@@ -31,7 +31,12 @@ describe("process model", () => {
           Service.task("migrate", { run: "pnpm run db:migrate", watch: watch("db/migrations/**") })
         ])
       )
-      const shapes = nodes.map((node) => (node._tag === "Service" ? [node.name, node.exposure._tag, node.lifecycle._tag] : []))
+      const shapes = nodes.map(
+        Node.$match({
+          Service: (service): ReadonlyArray<string> => [service.name, service.exposure._tag, service.lifecycle._tag],
+          Infra: () => []
+        })
+      )
 
       expect(shapes).toEqual([
         ["api", "Routed", "LongRunning"],
@@ -45,7 +50,9 @@ describe("process model", () => {
     Effect.gen(function* () {
       const [node] = yield* declared(Service.task("seed", { run: "./scripts/seed.sh --fresh" }))
 
-      expect(node?._tag === "Service" ? node.run : undefined).toEqual({ shell: "./scripts/seed.sh --fresh" })
+      const run = node && Node.$match(node, { Service: (service): Run | undefined => service.run, Infra: () => undefined })
+
+      expect(run).toEqual({ shell: "./scripts/seed.sh --fresh" })
     })
   )
 

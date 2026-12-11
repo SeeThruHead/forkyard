@@ -3,6 +3,7 @@ import {
   Clock,
   Config,
   Context,
+  Data,
   Duration,
   Effect,
   FileSystem,
@@ -39,7 +40,7 @@ import { InfraManager } from "./InfraManager.ts"
 import type { InputsTarget } from "./Inputs.ts"
 import { instanceKey, Instances } from "./Instances.ts"
 import * as Metrics from "./Metrics.ts"
-import type { RunRef, ServiceState, ServiceView } from "./Model.ts"
+import { InfraView, type RunRef, ServiceState, ServiceView } from "./Model.ts"
 import { Pins } from "./Pins.ts"
 import { demandedNames, localNames } from "./Placement.ts"
 import { plan } from "./Plan.ts"
@@ -49,13 +50,16 @@ import { pollUntilReady, unlessItExits } from "./Readiness.ts"
 import { Router } from "./Router.ts"
 import {
   defaultProfile,
+  Exposure,
   hostOf,
   InfraError,
   type InfraNode,
   type InfraServer,
   type InfraSpec,
-  type Node,
+  Lifecycle,
+  Node,
   type OnExit,
+  Readiness as ReadinessRule,
   type Run,
   type ServiceNode,
   type Stack,
@@ -86,10 +90,8 @@ const firstWhere = (ready: Ready, wanted: (state: ReadyState) => boolean) =>
 
 type ServiceEnv = Effect.Effect<OwnedEnv, InfraError, Scope.Scope>
 
-type Outcome =
-  | { readonly _tag: "Exited"; readonly code: number }
-  | { readonly _tag: "RestartRequested" }
-  | { readonly _tag: "FilesChanged" }
+type Outcome = Data.TaggedEnum<{ Exited: { readonly code: number }; RestartRequested: {}; FilesChanged: {} }>
+const Outcome = Data.taggedEnum<Outcome>()
 
 type Finished = { readonly run: RunRef; readonly code: number }
 
@@ -99,11 +101,17 @@ type SharedRun = { readonly worktree: Worktree; readonly base: SubscriptionRef.S
 
 type Running = { readonly stack: Stack; readonly worktree: Worktree }
 
-const isService = (node: Node): node is ServiceNode => node._tag === "Service"
+const isService = Node.$is("Service")
 
-const isInfra = (node: Node): node is InfraNode => node._tag === "Infra"
+const isInfra = Node.$is("Infra")
 
-const isLongRunning = (service: ServiceNode) => service.lifecycle._tag === "LongRunning"
+const isLongRunningLifecycle = Lifecycle.$match({ LongRunning: () => true, RunOnce: () => false })
+
+const isLongRunning = (service: ServiceNode) => isLongRunningLifecycle(service.lifecycle)
+
+const isRouted = Exposure.$match({ Routed: () => true, Internal: () => false })
+
+const healthPathOf = Exposure.$match({ Routed: ({ health }): string | undefined => health, Internal: () => undefined })
 
 const restartKey = (id: WorktreeId, service: ServiceName) => `${id}/${service}`
 
@@ -120,41 +128,69 @@ const serviceAttributes = (worktree: Worktree, service: ServiceNode) => ({
   "forkyard.exposure": service.exposure._tag
 })
 
-const viewOf = (worktree: Worktree, service: ServiceNode, state: ServiceState): ServiceView => {
-  if (service.exposure._tag === "Routed") return { _tag: "Http", url: urlOf(worktree, service.name), state }
-  if (service.lifecycle._tag === "RunOnce") return { _tag: "Task", state }
-  return { _tag: "Worker", state }
-}
+const unroutedViewOf = (lifecycle: Lifecycle, state: ServiceState): ServiceView =>
+  Lifecycle.$match(lifecycle, {
+    LongRunning: () => ServiceView.cases.Worker.make({ state }),
+    RunOnce: () => ServiceView.cases.Task.make({ state })
+  })
+
+const viewOf = (worktree: Worktree, service: ServiceNode, state: ServiceState): ServiceView =>
+  Exposure.$match(service.exposure, {
+    Routed: () => ServiceView.cases.Http.make({ url: urlOf(worktree, service.name), state }),
+    Internal: () => unroutedViewOf(service.lifecycle, state)
+  })
 
 const reasonOf = (cause: Cause.Cause<unknown>) => Cause.pretty(cause).split("\n")[0]?.slice(0, 300) ?? "failed"
 
-const describe = (outcome: Outcome) => {
-  if (outcome._tag === "Exited") return `exited with ${outcome.code}`
-  if (outcome._tag === "FilesChanged") return "files changed"
-  return "restart requested"
-}
+const describe = Outcome.$match({
+  Exited: ({ code }) => `exited with ${code}`,
+  RestartRequested: () => "restart requested",
+  FilesChanged: () => "files changed"
+})
 
-const shouldRestart = (onExit: OnExit, outcome: Outcome) => {
-  if (outcome._tag !== "Exited") return true
+const crashed = Outcome.$match({ Exited: ({ code }) => code !== 0, RestartRequested: () => false, FilesChanged: () => false })
+
+const restartsAfterExit = (onExit: OnExit, code: number) => {
   if (onExit === "restart") return true
-  if (onExit === "restart-on-failure") return outcome.code !== 0
+  if (onExit === "restart-on-failure") return code !== 0
   return false
 }
 
+const shouldRestart = (onExit: OnExit, outcome: Outcome) =>
+  Outcome.$match(outcome, {
+    Exited: ({ code }) => restartsAfterExit(onExit, code),
+    RestartRequested: () => true,
+    FilesChanged: () => true
+  })
+
+const failedState = (run: RunRef, outcome: Outcome) => ServiceState.cases.Failed.make({ reason: describe(outcome), run })
+
 const endState = (run: RunRef, outcome: Outcome, restarting: boolean): ServiceState => {
-  if (restarting) return { _tag: "Restarting", run, reason: describe(outcome) }
-  if (outcome._tag === "Exited" && outcome.code === 0) return { _tag: "Done", run }
-  return { _tag: "Failed", reason: describe(outcome), run }
+  if (restarting) return ServiceState.cases.Restarting.make({ run, reason: describe(outcome) })
+  return Outcome.$match(outcome, {
+    Exited: ({ code }) => (code === 0 ? ServiceState.cases.Done.make({ run }) : failedState(run, outcome)),
+    RestartRequested: () => failedState(run, outcome),
+    FilesChanged: () => failedState(run, outcome)
+  })
 }
 
 const restartDelay = (failures: number) => Duration.seconds(failures === 0 ? 1 : Math.min(30, 2 ** failures))
 
 type Attempt = { readonly again: boolean; readonly failures: number }
 
+type ReadyLine = { readonly readyLine?: RegExp }
+
+const readyLineOfReadiness = ReadinessRule.$match({
+  Started: (): ReadyLine => ({}),
+  Healthy: (): ReadyLine => ({}),
+  LogLine: ({ pattern }): ReadyLine => ({ readyLine: pattern })
+})
+
 const readyLineOf = (service: ServiceNode) =>
-  service.lifecycle._tag === "LongRunning" && service.lifecycle.ready._tag === "LogLine"
-    ? { readyLine: service.lifecycle.ready.pattern }
-    : {}
+  Lifecycle.$match(service.lifecycle, {
+    LongRunning: ({ ready }) => readyLineOfReadiness(ready),
+    RunOnce: (): ReadyLine => ({})
+  })
 
 const git = (...args: ReadonlyArray<string>): Run => ({ command: "git", args })
 
@@ -264,7 +300,7 @@ export class Supervisor extends Context.Service<
 
           return PubSub.take(subscription).pipe(
             Effect.repeat({ until: (requested) => requested === key }),
-            Effect.as<Outcome>({ _tag: "RestartRequested" })
+            Effect.as<Outcome>(Outcome.RestartRequested())
           )
         })
 
@@ -295,19 +331,18 @@ export class Supervisor extends Context.Service<
               "forkyard.infra.scope": spec.scope,
               "forkyard.infra.tenant": tenant.id
             })
-            yield* status.infra(worktree.id, spec.name, { _tag: "InfraStarting", scope: spec.scope })
+            yield* status.infra(worktree.id, spec.name, InfraView.cases.InfraStarting.make({ scope: spec.scope }))
 
             const began = yield* Clock.currentTimeMillis
             const lease = yield* infra.acquire(spec, tenant)
             yield* hold(worktree, spec, lease.server)
             const url = Object.values(lease.server.urls)[0]
 
-            yield* status.infra(worktree.id, spec.name, {
-              _tag: "InfraReady",
-              scope: spec.scope,
-              instance: lease.server.instance,
-              ...(url ? { url } : {})
-            })
+            yield* status.infra(
+              worktree.id,
+              spec.name,
+              InfraView.cases.InfraReady.make({ scope: spec.scope, instance: lease.server.instance, ...(url ? { url } : {}) })
+            )
             yield* Metric.update(
               Metric.withAttributes(Metrics.infraStart, { "forkyard.infra": spec.name }),
               (yield* Clock.currentTimeMillis) - began
@@ -318,7 +353,7 @@ export class Supervisor extends Context.Service<
           (effect, worktree, spec) =>
             effect.pipe(
               Effect.tapError((error) =>
-                status.infra(worktree.id, spec.name, { _tag: "InfraFailed", scope: spec.scope, reason: String(error) })
+                status.infra(worktree.id, spec.name, InfraView.cases.InfraFailed.make({ scope: spec.scope, reason: String(error) }))
               )
             )
         )
@@ -365,13 +400,24 @@ export class Supervisor extends Context.Service<
             Effect.map((entries): OwnedEnv => owned("forkyard:ports", Object.fromEntries(entries)))
           )
 
-        const readyCheck = (service: ServiceNode, spawned: Spawned, port: Port | undefined) => {
-          if (service.lifecycle._tag === "RunOnce") return Effect.void
-          if (service.lifecycle.ready._tag === "LogLine") return spawned.logged
-          if (service.lifecycle.ready._tag === "Started") return Effect.void
-          if (!port || service.exposure._tag !== "Routed") return Effect.void
-          return waitHealthy(port, service.exposure.health)
+        const healthCheck = (service: ServiceNode, port: Port | undefined) => {
+          const health = healthPathOf(service.exposure)
+          if (!port || health === undefined) return Effect.void
+          return waitHealthy(port, health)
         }
+
+        const readinessCheck = (service: ServiceNode, spawned: Spawned, port: Port | undefined, ready: ReadinessRule) =>
+          ReadinessRule.$match(ready, {
+            Started: () => Effect.void,
+            Healthy: () => healthCheck(service, port),
+            LogLine: () => spawned.logged
+          })
+
+        const readyCheck = (service: ServiceNode, spawned: Spawned, port: Port | undefined) =>
+          Lifecycle.$match(service.lifecycle, {
+            LongRunning: ({ ready }) => readinessCheck(service, spawned, port, ready),
+            RunOnce: () => Effect.void
+          })
 
         const awaitReadiness = (service: ServiceNode, spawned: Spawned, port: Port | undefined) =>
           readyCheck(service, spawned, port).pipe(unlessItExits(spawned), Effect.asVoid)
@@ -382,9 +428,10 @@ export class Supervisor extends Context.Service<
           serviceEnv: ServiceEnv
         ) {
           yield* Effect.annotateCurrentSpan(serviceAttributes(worktree, service))
-          yield* setState(worktree, service, { _tag: "Preparing" })
+          yield* setState(worktree, service, ServiceState.cases.Preparing.make({}))
 
-          const port = service.exposure._tag === "Routed" ? yield* allocatePort : undefined
+          const health = healthPathOf(service.exposure)
+          const port = health === undefined ? undefined : yield* allocatePort
           const extraPorts = yield* allocateNamedPorts(service)
           const spawned = yield* spawnProcess(
             worktree,
@@ -392,18 +439,18 @@ export class Supervisor extends Context.Service<
             yield* resolveEnv(worktree, service, { ...(yield* serviceEnv), ...extraPorts }, port)
           )
           yield* Effect.annotateCurrentSpan({ "forkyard.run": spawned.run.run, "process.pid": spawned.pid })
-          yield* setState(worktree, service, { _tag: "Starting", run: spawned.run })
+          yield* setState(worktree, service, ServiceState.cases.Starting.make({ run: spawned.run }))
 
           if (port) yield* router.expose({ host: hostOf(worktree, service.name), port })
           yield* awaitReadiness(service, spawned, port)
-          if (port && service.exposure._tag === "Routed") yield* waitRouted(urlOf(worktree, service.name), service.exposure.health)
+          if (port && health !== undefined) yield* waitRouted(urlOf(worktree, service.name), health)
           if (port) yield* instances.publish(instanceKey(worktree.id, service.name), port)
 
           return spawned
         })
 
         const markReady = Effect.fnUntraced(function* (worktree: Worktree, service: ServiceNode, run: RunRef, ready: Ready, since: number) {
-          yield* setState(worktree, service, { _tag: "Ready", run })
+          yield* setState(worktree, service, ServiceState.cases.Ready.make({ run }))
           yield* signalReady(ready)
           yield* recordReady(worktree, service, since)
         })
@@ -419,7 +466,7 @@ export class Supervisor extends Context.Service<
             )
         )
 
-        const exitOutcome = (spawned: Spawned) => spawned.exited.pipe(Effect.map((code): Outcome => ({ _tag: "Exited", code })))
+        const exitOutcome = (spawned: Spawned) => spawned.exited.pipe(Effect.map((code): Outcome => Outcome.Exited({ code })))
 
         const watching = (worktree: Worktree, watch: Watch | undefined) =>
           watch
@@ -443,12 +490,12 @@ export class Supervisor extends Context.Service<
 
           yield* markReady(worktree, service, spawned.run, ready, began)
 
-          const changed = nextChange.pipe(Effect.as<Outcome>({ _tag: "FilesChanged" }))
+          const changed = nextChange.pipe(Effect.as<Outcome>(Outcome.FilesChanged()))
           const outcome = yield* Effect.raceAll([exitOutcome(spawned), restartWanted, changed])
           const restarting = shouldRestart(onExit, outcome)
           yield* markEnded(worktree, service, spawned.run, outcome, restarting)
 
-          return { again: restarting, crashed: outcome._tag === "Exited" && outcome.code !== 0 }
+          return { again: restarting, crashed: crashed(outcome) }
         }, Effect.scoped)
 
         const keepRunning = Effect.fnUntraced(function* (
@@ -460,7 +507,8 @@ export class Supervisor extends Context.Service<
           moved: Effect.Effect<void>
         ) {
           const nextChange = Effect.raceFirst(yield* watching(worktree, lifecycle.watch), moved)
-          const failed = (cause: Cause.Cause<unknown>) => setState(worktree, service, { _tag: "Failed", reason: reasonOf(cause) })
+          const failed = (cause: Cause.Cause<unknown>) =>
+            setState(worktree, service, ServiceState.cases.Failed.make({ reason: reasonOf(cause) }))
 
           const attempt = (failures: number): Effect.Effect<void> =>
             runLongRunning(worktree, service, lifecycle.onExit, serviceEnv, ready, nextChange).pipe(
@@ -476,7 +524,7 @@ export class Supervisor extends Context.Service<
 
         const runToExit = Effect.fnUntraced(function* (worktree: Worktree, service: ServiceNode, serviceEnv: ServiceEnv) {
           const spawned = yield* spawnProcess(worktree, service, yield* resolveEnv(worktree, service, yield* serviceEnv, undefined))
-          yield* setState(worktree, service, { _tag: "Starting", run: spawned.run })
+          yield* setState(worktree, service, ServiceState.cases.Starting.make({ run: spawned.run }))
 
           return { run: spawned.run, code: yield* spawned.exited }
         }, Effect.scoped)
@@ -487,7 +535,7 @@ export class Supervisor extends Context.Service<
           serviceEnv: ServiceEnv
         ) {
           yield* Effect.annotateCurrentSpan(serviceAttributes(worktree, service))
-          yield* setState(worktree, service, { _tag: "Preparing" })
+          yield* setState(worktree, service, ServiceState.cases.Preparing.make({}))
 
           const finished = yield* withStartSlot(runToExit(worktree, service, serviceEnv))
           yield* Effect.annotateCurrentSpan({ "process.exit_code": finished.code })
@@ -497,11 +545,13 @@ export class Supervisor extends Context.Service<
 
         const recordFinished = (worktree: Worktree, service: ServiceNode, ready: Ready) => (finished: Finished) => {
           if (finished.code === 0) {
-            return Effect.all([setState(worktree, service, { _tag: "Done", run: finished.run }), signalReady(ready)], { discard: true })
+            return Effect.all([setState(worktree, service, ServiceState.cases.Done.make({ run: finished.run })), signalReady(ready)], {
+              discard: true
+            })
           }
           return Effect.all(
             [
-              setState(worktree, service, { _tag: "Failed", reason: `exited with ${finished.code}`, run: finished.run }),
+              setState(worktree, service, ServiceState.cases.Failed.make({ reason: `exited with ${finished.code}`, run: finished.run })),
               signalFailed(ready)
             ],
             { discard: true }
@@ -511,7 +561,9 @@ export class Supervisor extends Context.Service<
         const recordStartFailure = (worktree: Worktree, service: ServiceNode, ready: Ready) => (cause: Cause.Cause<unknown>) =>
           Cause.hasInterruptsOnly(cause)
             ? Effect.interrupt
-            : Effect.all([setState(worktree, service, { _tag: "Failed", reason: reasonOf(cause) }), signalFailed(ready)], { discard: true })
+            : Effect.all([setState(worktree, service, ServiceState.cases.Failed.make({ reason: reasonOf(cause) })), signalFailed(ready)], {
+                discard: true
+              })
 
         const runTaskOnce = (worktree: Worktree, service: ServiceNode, serviceEnv: ServiceEnv, ready: Ready) =>
           runOnce(worktree, service, serviceEnv).pipe(
@@ -534,7 +586,10 @@ export class Supervisor extends Context.Service<
 
         const failDependents = (worktree: Worktree, service: ServiceNode, readiness: Readiness) => (failed: DependencyFailed) =>
           Effect.all(
-            [setState(worktree, service, { _tag: "Failed", reason: `${failed.service} failed` }), signalFailed(readiness[service.name]!)],
+            [
+              setState(worktree, service, ServiceState.cases.Failed.make({ reason: `${failed.service} failed` })),
+              signalFailed(readiness[service.name]!)
+            ],
             {
               discard: true
             }
@@ -549,12 +604,13 @@ export class Supervisor extends Context.Service<
         ): Effect.fn.Return<void, DependencyFailed, Scope.Scope> {
           const ready = readiness[service.name]!
 
-          yield* status.service(worktree.id, service.name, viewOf(worktree, service, { _tag: "Waiting" }))
+          yield* status.service(worktree.id, service.name, viewOf(worktree, service, ServiceState.cases.Waiting.make({})))
           yield* awaitDependencies(service, readiness)
 
-          if (service.lifecycle._tag === "RunOnce")
-            return yield* runTask(worktree, service, service.lifecycle.watch, serviceEnv, ready, moved)
-          return yield* keepRunning(worktree, service, service.lifecycle, serviceEnv, ready, moved)
+          return yield* Lifecycle.$match(service.lifecycle, {
+            LongRunning: (lifecycle) => keepRunning(worktree, service, lifecycle, serviceEnv, ready, moved),
+            RunOnce: (lifecycle) => runTask(worktree, service, lifecycle.watch, serviceEnv, ready, moved)
+          })
         })
 
         const supervise = (
@@ -575,14 +631,21 @@ export class Supervisor extends Context.Service<
                 Effect.andThen(Effect.suspend(() => supervise(worktree, service, serviceEnv, readiness, moved)))
               )
             ),
-            Effect.catchCause((cause) => setState(worktree, service, { _tag: "Failed", reason: reasonOf(cause) }))
+            Effect.catchCause((cause) => setState(worktree, service, ServiceState.cases.Failed.make({ reason: reasonOf(cause) })))
           )
 
         const mirror = (worktree: Worktree, service: ServiceNode, ready: Ready) => (state: ServiceState) => {
           const apply = setState(worktree, service, state)
-          if (state._tag === "Ready" || state._tag === "Done") return apply.pipe(Effect.andThen(signalReady(ready)))
-          if (state._tag === "Failed") return apply.pipe(Effect.andThen(signalFailed(ready)))
-          return apply
+          const thenSignal = (signal: Effect.Effect<void>) => () => apply.pipe(Effect.andThen(signal))
+          return ServiceState.match(state, {
+            Waiting: () => apply,
+            Preparing: () => apply,
+            Starting: () => apply,
+            Ready: thenSignal(signalReady(ready)),
+            Restarting: () => apply,
+            Done: thenSignal(signalReady(ready)),
+            Failed: thenSignal(signalFailed(ready))
+          })
         }
 
         const signalOnChange = Effect.fnUntraced(function* <A>(values: Stream.Stream<A>) {
@@ -627,7 +690,7 @@ export class Supervisor extends Context.Service<
           )
 
         const followSharedRoute = (worktree: Worktree, service: ServiceNode, sharedId: WorktreeId) => {
-          if (service.exposure._tag !== "Routed") return Effect.never
+          if (!isRouted(service.exposure)) return Effect.never
           return instances.watch(instanceKey(sharedId, service.name)).pipe(
             Stream.switchMap((port) => (port ? routeTo(worktree, service, port) : Stream.never)),
             Stream.runDrain
@@ -636,7 +699,7 @@ export class Supervisor extends Context.Service<
 
         const useShared = Effect.fnUntraced(function* (worktree: Worktree, service: ServiceNode, shared: SharedRun, readiness: Readiness) {
           yield* status.service(worktree.id, service.name, {
-            ...viewOf(worktree, service, { _tag: "Waiting" }),
+            ...viewOf(worktree, service, ServiceState.cases.Waiting.make({})),
             sharedWith: shared.worktree.id
           })
           yield* demandShared(shared.worktree.id, service.name)
@@ -650,12 +713,12 @@ export class Supervisor extends Context.Service<
         }, Effect.scoped)
 
         const holdWhileDown = (worktree: Worktree, service: ServiceNode) => {
-          if (service.exposure._tag !== "Routed") return Effect.void
+          if (!isRouted(service.exposure)) return Effect.void
           return waker.holdWhileDown(hostOf(worktree, service.name))
         }
 
         const wakeOnRequest = (worktree: Worktree, service: ServiceNode) => {
-          if (service.exposure._tag !== "Routed") return Effect.void
+          if (!isRouted(service.exposure)) return Effect.void
           return waker.sleepUntilRequested(hostOf(worktree, service.name), pins.pin(worktree.id, service.name, "start"))
         }
 
@@ -680,7 +743,7 @@ export class Supervisor extends Context.Service<
 
         const sleepWhenQuiet = (worktree: Worktree, services: ReadonlyArray<ServiceNode>, after: Duration.Input) => {
           const limit = Duration.toMillis(after)
-          const routed = services.filter((service) => service.exposure._tag === "Routed")
+          const routed = services.filter((service) => isRouted(service.exposure))
           const nothing: readonly [ReadonlySet<string>, ReadonlySet<string>] = [new Set(), new Set()]
           const check = Stream.zipLatest(pins.changes(worktree.id, "own"), pins.changes(worktree.id, "start")).pipe(
             Stream.runHead,
@@ -698,7 +761,7 @@ export class Supervisor extends Context.Service<
 
         const asleep = (worktree: Worktree, service: ServiceNode) =>
           status
-            .service(worktree.id, service.name, { ...viewOf(worktree, service, { _tag: "Waiting" }), asleep: true })
+            .service(worktree.id, service.name, { ...viewOf(worktree, service, ServiceState.cases.Waiting.make({})), asleep: true })
             .pipe(Effect.andThen(wakeOnRequest(worktree, service)), Effect.andThen(Effect.never), Effect.scoped)
 
         const gitIn = (id: WorktreeId, root: string, ...args: ReadonlyArray<string>) =>

@@ -65,6 +65,6 @@ const main = Effect.gen(function* () {
 
   const findings = yield* scanRepository()
   if (findings.length > 0) return yield* new AttributionFound({ findings })
-}).pipe(Effect.tapError((error) => (error._tag === "AttributionFound" ? report(error) : Effect.void)))
+}).pipe(Effect.tapErrorTag("AttributionFound", report))
 
 if (import.meta.main) main.pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain({ disableErrorReporting: true }))

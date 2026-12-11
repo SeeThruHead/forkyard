@@ -8,34 +8,34 @@ export const RunRef = Schema.Struct({
 })
 export type RunRef = typeof RunRef.Type
 
-export const ServiceState = Schema.Union([
-  Schema.TaggedStruct("Waiting", {}),
-  Schema.TaggedStruct("Preparing", {}),
-  Schema.TaggedStruct("Starting", { run: RunRef }),
-  Schema.TaggedStruct("Ready", { run: RunRef }),
-  Schema.TaggedStruct("Restarting", { run: RunRef, reason: Schema.String }),
-  Schema.TaggedStruct("Done", { run: RunRef }),
-  Schema.TaggedStruct("Failed", { reason: Schema.String, run: Schema.optional(RunRef) })
-])
+export const ServiceState = Schema.TaggedUnion({
+  Waiting: {},
+  Preparing: {},
+  Starting: { run: RunRef },
+  Ready: { run: RunRef },
+  Restarting: { run: RunRef, reason: Schema.String },
+  Done: { run: RunRef },
+  Failed: { reason: Schema.String, run: Schema.optional(RunRef) }
+})
 export type ServiceState = typeof ServiceState.Type
 
 const sharedWith = { sharedWith: Schema.optional(WorktreeId), asleep: Schema.optional(Schema.Boolean) }
 
-export const ServiceView = Schema.Union([
-  Schema.TaggedStruct("Http", { url: Schema.String, state: ServiceState, ...sharedWith }),
-  Schema.TaggedStruct("Worker", { state: ServiceState, ...sharedWith }),
-  Schema.TaggedStruct("Task", { state: ServiceState, ...sharedWith })
-])
+export const ServiceView = Schema.TaggedUnion({
+  Http: { url: Schema.String, state: ServiceState, ...sharedWith },
+  Worker: { state: ServiceState, ...sharedWith },
+  Task: { state: ServiceState, ...sharedWith }
+})
 export type ServiceView = typeof ServiceView.Type
 
 export const InfraScope = Schema.Literals(["shared", "worktree"])
 export type InfraScope = typeof InfraScope.Type
 
-export const InfraView = Schema.Union([
-  Schema.TaggedStruct("InfraStarting", { scope: InfraScope }),
-  Schema.TaggedStruct("InfraReady", { scope: InfraScope, instance: Schema.String, url: Schema.optional(Schema.String) }),
-  Schema.TaggedStruct("InfraFailed", { scope: InfraScope, reason: Schema.String })
-])
+export const InfraView = Schema.TaggedUnion({
+  InfraStarting: { scope: InfraScope },
+  InfraReady: { scope: InfraScope, instance: Schema.String, url: Schema.optional(Schema.String) },
+  InfraFailed: { scope: InfraScope, reason: Schema.String }
+})
 export type InfraView = typeof InfraView.Type
 
 export const WorktreeView = Schema.Struct({
@@ -77,11 +77,11 @@ const runFields = {
   startedAt: Schema.Number
 }
 
-export const RunInfo = Schema.Union([
-  Schema.TaggedStruct("Running", runFields),
-  Schema.TaggedStruct("Exited", { ...runFields, endedAt: Schema.Number, exitCode: Schema.Int }),
-  Schema.TaggedStruct("Stopped", { ...runFields, endedAt: Schema.Number })
-])
+export const RunInfo = Schema.TaggedUnion({
+  Running: runFields,
+  Exited: { ...runFields, endedAt: Schema.Number, exitCode: Schema.Int },
+  Stopped: { ...runFields, endedAt: Schema.Number }
+})
 export type RunInfo = typeof RunInfo.Type
 
 export const EnvVar = Schema.Struct({
@@ -153,9 +153,39 @@ export const viewLabel = (view: ServiceView) => (view.asleep ? "asleep" : stateL
 
 export const stateDetail = (state: ServiceState) => ("reason" in state ? state.reason : undefined)
 
-export const isSettledState = (state: ServiceState) => state._tag === "Ready" || state._tag === "Done" || state._tag === "Failed"
+export const infraLabel = InfraView.match({
+  InfraStarting: () => "starting",
+  InfraReady: () => "ready",
+  InfraFailed: () => "failed"
+})
 
-export const serviceUrl = (view: ServiceView) => (view._tag === "Http" ? view.url : undefined)
+export const infraUrl = InfraView.match({
+  InfraStarting: (): string | undefined => undefined,
+  InfraReady: (view) => view.url,
+  InfraFailed: () => undefined
+})
+
+export const isInfraReady = InfraView.match({ InfraStarting: () => false, InfraReady: () => true, InfraFailed: () => false })
+
+export type StatePhase = "busy" | "up" | "failed"
+
+export const statePhase = ServiceState.match({
+  Waiting: (): StatePhase => "busy",
+  Preparing: (): StatePhase => "busy",
+  Starting: (): StatePhase => "busy",
+  Ready: (): StatePhase => "up",
+  Restarting: (): StatePhase => "busy",
+  Done: (): StatePhase => "up",
+  Failed: (): StatePhase => "failed"
+})
+
+export const isSettledState = (state: ServiceState) => statePhase(state) !== "busy"
+
+export const serviceUrl = ServiceView.match({
+  Http: (view): string | undefined => view.url,
+  Worker: () => undefined,
+  Task: () => undefined
+})
 
 export const isSettled = (worktree: WorktreeView | undefined) => {
   if (!worktree) return false

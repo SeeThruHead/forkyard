@@ -1,6 +1,8 @@
-import type { ServiceNode } from "./Stack.ts"
+import { Lifecycle, type ServiceNode } from "./Stack.ts"
 
-const isTask = (service: ServiceNode) => service.lifecycle._tag === "RunOnce"
+const runsOnce = Lifecycle.$match({ LongRunning: () => false, RunOnce: () => true })
+
+const isTask = (service: ServiceNode) => runsOnce(service.lifecycle)
 
 const growsInto = (local: ReadonlySet<string>) => (service: ServiceNode) => {
   if (isTask(service)) return false
