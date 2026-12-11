@@ -1,9 +1,9 @@
-import { Cause, Context, Effect, Layer, Logger, PubSub, Ref, Stream } from "effect"
+import { Array, Cause, Context, Effect, Layer, Logger, PubSub, Ref, Stream } from "effect"
 import type { DaemonLine } from "./Model.ts"
 
 const keep = 1000
 
-const messageOf = (message: unknown) => (Array.isArray(message) ? message.map(String).join(" ") : String(message))
+const messageOf = (message: unknown) => Array.ensure(message).map(String).join(" ")
 
 const lineOf = (options: Logger.Options<unknown>): DaemonLine => ({
   at: options.date.getTime(),

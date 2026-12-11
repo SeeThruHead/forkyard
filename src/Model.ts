@@ -109,7 +109,15 @@ export type UsageMap = typeof UsageMap.Type
 export const DaemonLine = Schema.Struct({ at: Schema.Number, level: Schema.String, message: Schema.String })
 export type DaemonLine = typeof DaemonLine.Type
 
-export const runOf = (state: ServiceState): RunRef | undefined => ("run" in state ? state.run : undefined)
+export const runOf = ServiceState.match({
+  Waiting: (): RunRef | undefined => undefined,
+  Preparing: () => undefined,
+  Starting: ({ run }) => run,
+  Ready: ({ run }) => run,
+  Restarting: ({ run }) => run,
+  Done: ({ run }) => run,
+  Failed: ({ run }) => run
+})
 
 export const sharedLabel = (view: ServiceView) => (view.sharedWith ? `via ${view.sharedWith.split(".")[0]}` : undefined)
 
@@ -151,7 +159,15 @@ export const stateLabel = (state: ServiceState) => state._tag.toLowerCase()
 
 export const viewLabel = (view: ServiceView) => (view.asleep ? "asleep" : stateLabel(view.state))
 
-export const stateDetail = (state: ServiceState) => ("reason" in state ? state.reason : undefined)
+export const stateDetail = ServiceState.match({
+  Waiting: (): string | undefined => undefined,
+  Preparing: () => undefined,
+  Starting: () => undefined,
+  Ready: () => undefined,
+  Restarting: ({ reason }) => reason,
+  Done: () => undefined,
+  Failed: ({ reason }) => reason
+})
 
 export const infraLabel = InfraView.match({
   InfraStarting: () => "starting",
@@ -163,6 +179,12 @@ export const infraUrl = InfraView.match({
   InfraStarting: (): string | undefined => undefined,
   InfraReady: (view) => view.url,
   InfraFailed: () => undefined
+})
+
+export const infraInstance = InfraView.match({
+  InfraStarting: () => "",
+  InfraReady: ({ instance }) => instance,
+  InfraFailed: () => ""
 })
 
 export const isInfraReady = InfraView.match({ InfraStarting: () => false, InfraReady: () => true, InfraFailed: () => false })

@@ -7,6 +7,7 @@ import {
   distinctPids,
   formatCpu,
   formatMem,
+  infraInstance,
   infraUrl,
   isInfraReady,
   ownPidsOf,
@@ -38,7 +39,7 @@ const toggled = (list: ReadonlyArray<string>, item: string) =>
 const sharedInfra = (worktrees: ReadonlyArray<WorktreeView>) => {
   const all = worktrees.flatMap((worktree) =>
     Array.filterMap(Object.entries(worktree.infra), ([name, view]) =>
-      view.scope === "shared" ? Result.succeed({ name, view, key: `${name}|${"instance" in view ? view.instance : ""}` }) : Result.failVoid
+      view.scope === "shared" ? Result.succeed({ name, view, key: `${name}|${infraInstance(view)}` }) : Result.failVoid
     )
   )
   return [...new Set(all.map((item) => item.key))].map((key) => {

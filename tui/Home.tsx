@@ -6,6 +6,7 @@ import {
   distinctPids,
   formatCpu,
   formatMem,
+  infraInstance,
   isInfraReady,
   ownPidsOf,
   runOf,
@@ -217,7 +218,7 @@ const sharedInfra = (worktrees: ReadonlyArray<WorktreeView>) => {
       view.scope === "shared" ? Result.succeed({ name, view, worktree: worktree.id }) : Result.failVoid
     )
   )
-  const keyOf = (item: (typeof all)[number]) => `${item.name}|${"instance" in item.view ? item.view.instance : ""}`
+  const keyOf = (item: (typeof all)[number]) => `${item.name}|${infraInstance(item.view)}`
   return [...new Set(all.map(keyOf))].map((key) => {
     const users = all.filter((item) => keyOf(item) === key)
     return { ...users[0]!, users: users.length }
