@@ -1,5 +1,6 @@
 import { NodeHttpClient, NodeHttpServer } from "@effect/platform-node"
 import { Cause, Context, Effect, Layer, Ref, Schedule, type Scope } from "effect"
+import { NetAddress } from "effect/net"
 import { HttpBody, HttpClient, HttpClientRequest, HttpMethod, HttpServer, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { createServer } from "node:http"
 import { Port } from "./Ids.ts"
@@ -17,6 +18,11 @@ const hasBody = (method: string) => method !== "GET" && method !== "HEAD"
 const knownMethods: ReadonlySet<string> = HttpMethod.all
 
 const isKnownMethod = (method: string): method is HttpMethod.HttpMethod => knownMethods.has(method)
+
+const portOf = (address: NetAddress.SocketAddress) =>
+  NetAddress.isUnixPathAddress(address)
+    ? Effect.die("the waker listens on TCP loopback, so its server never has a Unix socket address")
+    : Effect.succeed(Port.make(address.port))
 
 const without = <A>(all: Readonly<Record<string, A>>, host: string) =>
   Object.fromEntries(Object.entries(all).filter(([key]) => key !== host))
@@ -36,7 +42,7 @@ export class Waker extends Context.Service<
       const http = yield* HttpClient.HttpClient
       const held = yield* Ref.make<Readonly<Record<string, true>>>({})
       const sleeping = yield* Ref.make<Readonly<Record<string, Effect.Effect<void>>>>({})
-      const port = Port.make("port" in server.address ? server.address.port : 0)
+      const port = yield* portOf(server.address)
 
       const elsewhere = (target: Port | undefined): target is Port => target !== undefined && target !== port
 
