@@ -1,4 +1,5 @@
-import { Cause, Clock, Config, Effect, FileSystem, Metric, Path, PubSub, Semaphore, type Scope } from "effect"
+import { Cause, Clock, Config, Effect, FileSystem, Metric, Path, PubSub, Semaphore, type Scope, Context, Layer } from "effect"
+import { DaemonConfig } from "./DaemonConfig.ts"
 import { HttpClient } from "effect/http"
 import { daemonEnv, EnvResolver, owned, type OwnedEnv, telemetryDefaults } from "./Env.ts"
 import { ownerOfWorktree, type Port, type WorktreeId } from "./Ids.ts"
@@ -62,11 +63,8 @@ type Attempt = { readonly again: boolean; readonly failures: number }
 
 export const restartKey = (id: WorktreeId, service: string) => `${id}/${service}`
 
-export const makeServiceRunner = Effect.fnUntraced(function* (options: {
-  readonly startupConcurrency: number
-  readonly otlpUrl: string | undefined
-  readonly otlpHeaders: string
-}) {
+const make = Effect.gen(function* () {
+  const options = yield* DaemonConfig
   const proc = yield* Proc
   const router = yield* Router
   const instances = yield* Instances
@@ -369,3 +367,7 @@ export const makeServiceRunner = Effect.fnUntraced(function* (options: {
     requestRestart: (key: string) => PubSub.publish(restarts, key).pipe(Effect.asVoid)
   }
 })
+
+export class ServiceRunner extends Context.Service<ServiceRunner>()("forkyard/ServiceRunner", { make }) {
+  static readonly layer = Layer.effect(ServiceRunner, ServiceRunner.make)
+}

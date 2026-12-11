@@ -20,6 +20,12 @@ import type { Port } from "./Ids.ts"
 import { InfraManager } from "./InfraManager.ts"
 import { Instances } from "./Instances.ts"
 import { Changes } from "./Changes.ts"
+import { DaemonConfig } from "./DaemonConfig.ts"
+import { InfraHolding } from "./InfraHolding.ts"
+import { QuietSleep } from "./QuietSleep.ts"
+import { ServiceRunner } from "./ServiceRunner.ts"
+import { SharedCheckout } from "./SharedCheckout.ts"
+import { SharedServices } from "./SharedServices.ts"
 import { Waker } from "./Waker.ts"
 import { Activity } from "./Activity.ts"
 import * as Platform from "./Platform.ts"
@@ -150,52 +156,70 @@ const telemetryLayer = (options: DaemonOptions) =>
     ? observability(options.telemetry, { serviceVersion: options.version, attributes: { "service.namespace": "forkyard" } })
     : Layer.empty
 
-export const layer = (options: DaemonOptions) => {
-  const dashboardHost = `forkyard.${options.domain}`
-  const otlpUrl = options.telemetry?.url
+const configOf = (options: DaemonOptions) =>
+  DaemonConfig.layer({
+    domain: options.domain,
+    sharedDir: options.sharedDir,
+    startupConcurrency: options.startupConcurrency,
+    otlpUrl: options.telemetry?.url,
+    otlpHeaders: otlpHeadersOf(options.telemetry)
+  })
 
-  const records = Layer.mergeAll(
-    Status.layer,
-    FetchHttpClient.layer,
-    Registry.layer,
-    Runs.layer,
-    Router.layer({ file: `${options.traefikDir}/forkyard.yml`, upstreamHost: options.upstreamHost, hostsFile: options.hostsFile })
-  ).pipe(Layer.provideMerge(Database.layer(options.stateFile)), Layer.provideMerge(Platform.layer))
+const dashboardHostOf = (options: DaemonOptions) => `forkyard.${options.domain}`
 
-  const processes = Proc.layer({ otlpUrl }).pipe(Layer.provideMerge(records))
+const daemonServices = (options: DaemonOptions) => {
+  const config = configOf(options)
+  const platform = Platform.layer
+  const status = Status.layer
+  const http = FetchHttpClient.layer
+  const instances = Instances.layer
+  const database = Database.layer(options.stateFile).pipe(Layer.provide(platform))
+  const registry = Registry.layer.pipe(Layer.provide(Layer.mergeAll(database, platform)))
+  const runs = Runs.layer.pipe(Layer.provide(database))
+  const tenants = Tenants.layer.pipe(Layer.provide(database))
+  const pins = Pins.layer.pipe(Layer.provide(database))
 
-  const telemetry = telemetryLayer(options)
+  const router = Router.layer({
+    file: `${options.traefikDir}/forkyard.yml`,
+    upstreamHost: options.upstreamHost,
+    hostsFile: options.hostsFile
+  }).pipe(Layer.provide(platform))
 
-  const proxy = Proxy.layer({
+  const proc = Proc.layer.pipe(Layer.provide(Layer.mergeAll(config, registry, runs, status, platform)))
+
+  const proxyAddress = Proxy.layer({
     mode: options.proxyMode,
     traefikDir: options.traefikDir,
     port: options.proxyPort,
-    dashboardHost,
+    dashboardHost: dashboardHostOf(options),
     dashboardPort: options.httpPort
-  }).pipe(Layer.provideMerge(processes))
+  }).pipe(Layer.provide(Layer.mergeAll(proc, router, platform)))
 
-  const worktrees = Worktrees.layer({ domain: options.domain }).pipe(
-    Layer.provideMerge(
-      Supervisor.layer({
-        startupConcurrency: options.startupConcurrency,
-        otlpUrl,
-        otlpHeaders: otlpHeadersOf(options.telemetry),
-        sharedDir: options.sharedDir
-      })
-    ),
-    Layer.provideMerge(EnvResolver.layer),
-    Layer.provideMerge(InfraManager.layer({ domain: options.domain })),
-    Layer.provideMerge(Instances.layer),
-    Layer.provideMerge(Tenants.layer),
-    Layer.provideMerge(Pins.layer),
-    Layer.provideMerge(Changes.layer),
-    Layer.provideMerge(Waker.layer),
-    Layer.provideMerge(Activity.layer)
+  const changes = Changes.layer.pipe(Layer.provide(proc))
+  const waker = Waker.layer.pipe(Layer.provide(Layer.mergeAll(http, router)))
+  const activity = Activity.layer.pipe(Layer.provide(Layer.mergeAll(http, proxyAddress)))
+  const env = EnvResolver.layer.pipe(Layer.provide(Layer.mergeAll(proc, platform)))
+  const infra = InfraManager.layer.pipe(Layer.provide(Layer.mergeAll(config, proxyAddress, proc, router, tenants)))
+  const infraHolding = InfraHolding.layer.pipe(Layer.provide(Layer.mergeAll(infra, status)))
+  const runner = ServiceRunner.layer.pipe(Layer.provide(Layer.mergeAll(config, proc, router, instances, status, env, http, platform)))
+  const sharedServices = SharedServices.layer.pipe(Layer.provide(Layer.mergeAll(instances, router, status)))
+  const quietSleep = QuietSleep.layer.pipe(Layer.provide(Layer.mergeAll(waker, activity, pins, status)))
+  const checkout = SharedCheckout.layer.pipe(Layer.provide(Layer.mergeAll(config, changes, platform)))
+
+  const supervisor = Supervisor.layer.pipe(
+    Layer.provide(Layer.mergeAll(pins, changes, status, env, platform, infraHolding, quietSleep, runner, checkout, sharedServices))
   )
 
-  const servers = Layer.unwrap(
+  const worktrees = Worktrees.layer.pipe(Layer.provide(Layer.mergeAll(config, proxyAddress, registry, status, supervisor, platform)))
+  const usage = ProcessUsage.layer.pipe(Layer.provide(Layer.mergeAll(platform, status)))
+
+  return Layer.mergeAll(proxyAddress, env, infra, usage, router, runs, status, supervisor, worktrees, platform, http)
+}
+
+const servers = (options: DaemonOptions) =>
+  Layer.unwrap(
     ProxyAddress.useSync((address) => {
-      const dashboardUrl = address.url(dashboardHost)
+      const dashboardUrl = address.url(dashboardHostOf(options))
 
       return Layer.mergeAll(
         Layer.effectDiscard(Effect.logInfo(`forkyard on ${options.socket}, dashboard at ${dashboardUrl}`)),
@@ -206,11 +230,5 @@ export const layer = (options: DaemonOptions) => {
     })
   )
 
-  return servers.pipe(
-    Layer.provide(ProcessUsage.layer),
-    Layer.provideMerge(worktrees),
-    Layer.provide(telemetry),
-    Layer.provideMerge(proxy),
-    Layer.provide(DaemonLog.logging)
-  )
-}
+export const layer = (options: DaemonOptions) =>
+  servers(options).pipe(Layer.provide(daemonServices(options)), Layer.provide(telemetryLayer(options)), Layer.provide(DaemonLog.logging))

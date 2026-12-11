@@ -1,4 +1,4 @@
-import { Clock, Effect, Metric, Ref } from "effect"
+import { Clock, Effect, Metric, Ref, Context, Layer } from "effect"
 import { owned } from "./Env.ts"
 import type { InfraName, WorktreeId } from "./Ids.ts"
 import { InfraManager } from "./InfraManager.ts"
@@ -19,7 +19,7 @@ const heldKey = (id: WorktreeId, name: InfraName) => `${id}|${name}`
 const without = <A>(entries: Readonly<Record<string, A>>, key: string) =>
   Object.fromEntries(Object.entries(entries).filter(([entry]) => entry !== key))
 
-export const makeInfraHolding = Effect.fnUntraced(function* () {
+const make = Effect.gen(function* () {
   const infra = yield* InfraManager
   const status = yield* Status
   const held = yield* Ref.make<Readonly<Record<string, Held>>>({})
@@ -80,3 +80,7 @@ export const makeInfraHolding = Effect.fnUntraced(function* () {
 
   return { acquire, act }
 })
+
+export class InfraHolding extends Context.Service<InfraHolding>()("forkyard/InfraHolding", { make }) {
+  static readonly layer = Layer.effect(InfraHolding, InfraHolding.make)
+}

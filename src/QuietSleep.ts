@@ -1,4 +1,4 @@
-import { Duration, Effect, Option, Schedule, Stream } from "effect"
+import { Duration, Effect, Option, Schedule, Stream, Context, Layer } from "effect"
 import { Activity } from "./Activity.ts"
 import { Pins } from "./Pins.ts"
 import { isRouted, type Target, waitingViewOf } from "./ServiceNodes.ts"
@@ -13,7 +13,7 @@ const nothingPinned: Pinned = [new Set(), new Set()]
 const startedButNotOwned = (services: ReadonlyArray<ServiceNode>, [own, started]: Pinned) =>
   services.filter((service) => started.has(service.name) && !own.has(service.name))
 
-export const makeQuietSleep = Effect.fnUntraced(function* () {
+const make = Effect.gen(function* () {
   const waker = yield* Waker
   const activity = yield* Activity
   const pins = yield* Pins
@@ -79,3 +79,7 @@ export const makeQuietSleep = Effect.fnUntraced(function* () {
 
   return { holdWhileDown, sleepWhenQuiet, asleep }
 })
+
+export class QuietSleep extends Context.Service<QuietSleep>()("forkyard/QuietSleep", { make }) {
+  static readonly layer = Layer.effect(QuietSleep, QuietSleep.make)
+}

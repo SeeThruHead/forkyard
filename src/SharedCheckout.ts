@@ -1,4 +1,5 @@
-import { Effect, FileSystem, Path } from "effect"
+import { Effect, FileSystem, Path, Context, Layer } from "effect"
+import { DaemonConfig } from "./DaemonConfig.ts"
 import { Changes } from "./Changes.ts"
 import { AbsolutePath, BranchSlug, worktreeId, type WorktreeId } from "./Ids.ts"
 import { defaultProfile, InfraError, type Run, type Worktree } from "./Stack.ts"
@@ -9,7 +10,8 @@ const git = (...args: ReadonlyArray<string>): Run => ({ command: "git", args })
 
 const sharedBranch = (profile: string) => BranchSlug.make(profile === defaultProfile ? "shared" : `shared-${profile}`)
 
-export const makeSharedCheckout = Effect.fnUntraced(function* (sharedDir: string) {
+const make = Effect.gen(function* () {
+  const { sharedDir } = yield* DaemonConfig
   const changes = yield* Changes
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -76,3 +78,7 @@ export const makeSharedCheckout = Effect.fnUntraced(function* (sharedDir: string
 
   return { worktreeOf, ensure, moveTo }
 })
+
+export class SharedCheckout extends Context.Service<SharedCheckout>()("forkyard/SharedCheckout", { make }) {
+  static readonly layer = Layer.effect(SharedCheckout, SharedCheckout.make)
+}

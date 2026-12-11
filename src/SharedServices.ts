@@ -1,4 +1,4 @@
-import { Array, Effect, Result, Stream, SubscriptionRef } from "effect"
+import { Array, Effect, Result, Stream, SubscriptionRef, Context, Layer } from "effect"
 import type { Port, ServiceName, WorktreeId } from "./Ids.ts"
 import { instanceKey, Instances } from "./Instances.ts"
 import { ServiceState } from "./Model.ts"
@@ -31,7 +31,7 @@ const servicesDemandedIn = (counts: DemandCounts, sharedId: WorktreeId): Readonl
 
 const adjustDemand = (key: string, by: number) => (counts: DemandCounts) => ({ ...counts, [key]: (counts[key] ?? 0) + by })
 
-export const makeSharedServices = Effect.fnUntraced(function* () {
+const make = Effect.gen(function* () {
   const status = yield* Status
   const instances = yield* Instances
   const router = yield* Router
@@ -99,3 +99,7 @@ export const makeSharedServices = Effect.fnUntraced(function* () {
 
   return { useShared, demandedIn }
 })
+
+export class SharedServices extends Context.Service<SharedServices>()("forkyard/SharedServices", { make }) {
+  static readonly layer = Layer.effect(SharedServices, SharedServices.make)
+}
