@@ -19,6 +19,6 @@ describe("pins", () => {
       const published = yield* pins.changes({ id: worktree, kind: "start" }).pipe(Stream.runHead)
 
       expect(Option.map(published, (names) => names.size)).toEqual(Option.some(services.length))
-    }).pipe(Effect.provide(Pins.layer.pipe(Layer.provide(Database.layer(":memory:")))))
+    }).pipe(Effect.provide(Layer.provide(Pins.layer, Database.layer(":memory:"))))
   )
 })

@@ -26,25 +26,24 @@ export const separator = (text: string) => text.startsWith("── ")
 
 type LineSink = (key: string, lines: ReadonlyArray<Line>) => void
 
-const followRun = (sink: LineSink, { key, runId, label }: { readonly key: string; readonly runId: RunId; readonly label: string }) =>
-  ForkyardClient.use((forkyard) =>
-    Clock.currentTimeMillis.pipe(
-      Effect.flatMap((at) => Effect.sync(() => sink(key, [{ key, at, text: `── ${label} ──` }]))),
-      Effect.andThen(
-        forkyard.RunLog({ runId }).pipe(
-          Stream.groupedWithin(500, "60 millis"),
-          Stream.runForEach((chunk) =>
-            Effect.sync(() =>
-              sink(
-                key,
-                chunk.map((line) => ({ key, at: line.at, text: line.line }))
-              )
-            )
-          )
-        )
+const followRun = Effect.fnUntraced(function* (
+  sink: LineSink,
+  { key, runId, label }: { readonly key: string; readonly runId: RunId; readonly label: string }
+) {
+  const forkyard = yield* ForkyardClient
+  const at = yield* Clock.currentTimeMillis
+
+  const show = (chunk: ReadonlyArray<{ readonly at: number; readonly line: string }>) =>
+    Effect.sync(() =>
+      sink(
+        key,
+        chunk.map((line) => ({ key, at: line.at, text: line.line }))
       )
     )
-  )
+
+  yield* Effect.sync(() => sink(key, [{ key, at, text: `── ${label} ──` }]))
+  yield* forkyard.RunLog({ runId }).pipe(Stream.groupedWithin(500, "60 millis"), Stream.runForEach(show))
+})
 
 const latestInfraRun = (name: string, instance: string) =>
   ForkyardClient.use((forkyard) => forkyard.Runs({ owner: ownerOfInfra(instance), service: name })).pipe(Effect.map((runs) => runs[0]))
@@ -84,19 +83,17 @@ export const worktreeLogFeed = Effect.fn("Tui.worktreeLogFeed")(function* (id: W
   const followers = yield* FiberMap.make<string>()
   const following = yield* Ref.make<Readonly<Record<string, string>>>({})
 
-  const startIfNew = (
+  const startIfNew = Effect.fnUntraced(function* (
     key: string,
     { marker, start }: { readonly marker: string; readonly start: Effect.Effect<void, unknown, ForkyardClient> }
-  ) =>
-    Ref.get(following).pipe(
-      Effect.flatMap((current) => {
-        if (current[key] === marker) return Effect.void
+  ) {
+    const current = yield* Ref.get(following)
 
-        return Ref.update(following, (all) => ({ ...all, [key]: marker })).pipe(
-          Effect.andThen(FiberMap.run(followers, key, start.pipe(Effect.ignore)))
-        )
-      })
-    )
+    if (current[key] === marker) return
+
+    yield* Ref.update(following, (all) => ({ ...all, [key]: marker }))
+    yield* FiberMap.run(followers, key, Effect.ignore(start))
+  })
 
   const followService = ([name, view]: readonly [string, ServiceView]) => {
     const run = runOf(view.state)

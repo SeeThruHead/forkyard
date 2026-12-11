@@ -77,7 +77,7 @@ const url = (service: string, target: string) => `http://${service}.${target}.lo
 const getJson = (address: string) =>
   Effect.tryPromise(() =>
     fetch(address).then((response) => (response.ok ? response.json() : Promise.reject(new Error(`${address} -> ${response.status}`))))
-  ).pipe(Effect.retry(Schedule.spaced("250 millis").pipe(Schedule.upTo({ duration: "10 seconds" }))))
+  ).pipe(Effect.retry(Schedule.upTo(Schedule.spaced("250 millis"), { duration: "10 seconds" })))
 
 const statusOf = (address: string) => Effect.tryPromise(() => fetch(address).then((response) => response.status))
 
@@ -224,7 +224,7 @@ const program = Effect.gen(function* () {
 
   const done = yield* getJson(`${url("api", "fix-checkout.storefront")}/api/jobs`).pipe(
     Effect.filterOrFail((actions: any) => actions[0]?.status === "done"),
-    Effect.retry(Schedule.spaced("300 millis").pipe(Schedule.upTo({ duration: "10 seconds" })))
+    Effect.retry(Schedule.upTo(Schedule.spaced("300 millis"), { duration: "10 seconds" }))
   )
 
   yield* check("fix-checkout's workers ran it", {
@@ -275,7 +275,7 @@ const program = Effect.gen(function* () {
 
   const links = yield* getJson(`${url("api", "feat-tags.shortly")}/api/links`).pipe(
     Effect.filterOrFail((list: any) => Boolean(list[0]?.checked_by)),
-    Effect.retry(Schedule.spaced("300 millis").pipe(Schedule.upTo({ duration: "10 seconds" })))
+    Effect.retry(Schedule.upTo(Schedule.spaced("300 millis"), { duration: "10 seconds" }))
   )
 
   const mainLinks = yield* getJson(`${url("api", "main.shortly")}/api/links`)
@@ -298,7 +298,7 @@ const program = Effect.gen(function* () {
 
   const tasks = yield* getJson(`${url("api", "feat-due-dates.taskboard")}/api/tasks`).pipe(
     Effect.filterOrFail((list: any) => Boolean(list[0]?.estimated_by)),
-    Effect.retry(Schedule.spaced("300 millis").pipe(Schedule.upTo({ duration: "10 seconds" })))
+    Effect.retry(Schedule.upTo(Schedule.spaced("300 millis"), { duration: "10 seconds" }))
   )
 
   const mainTasks = yield* getJson(`${url("api", "main.taskboard")}/api/tasks`)
@@ -324,7 +324,7 @@ const program = Effect.gen(function* () {
   const delivery: any = yield* getJson(`${url("gateway", ratings)}/deliveries`).pipe(
     Effect.map((list: any) => list.find((item: any) => item.id === created.id)),
     Effect.filterOrFail((item: any) => item?.events.length >= 5),
-    Effect.retry(Schedule.spaced("500 millis").pipe(Schedule.upTo({ duration: "30 seconds" })))
+    Effect.retry(Schedule.upTo(Schedule.spaced("500 millis"), { duration: "30 seconds" }))
   )
 
   const namespaces = [...new Set(delivery.events.map((event: any) => event.namespace))]
@@ -354,7 +354,7 @@ const program = Effect.gen(function* () {
 
   const reloaded: any = yield* getJson(`${url("api", ratings)}/info`).pipe(
     Effect.filterOrFail((info: any) => info.app !== "api"),
-    Effect.retry(Schedule.spaced("500 millis").pipe(Schedule.upTo({ duration: "30 seconds" })))
+    Effect.retry(Schedule.upTo(Schedule.spaced("500 millis"), { duration: "30 seconds" }))
   )
 
   const apiRuns = yield* forkyard.Runs({ owner: ownerOfWorktree(wt(ratings)), service: "api" })
@@ -458,7 +458,7 @@ const program = Effect.gen(function* () {
   const order: any = yield* getJson(`${url("core-api", nwFeat)}/orders`).pipe(
     Effect.map((orders: any) => orders.find((item: any) => item.id === placed.id)),
     Effect.filterOrFail((item: any) => item?.status === "paid" && item.events.some((event: any) => event.step === "orders.paid handled")),
-    Effect.retry(Schedule.spaced("500 millis").pipe(Schedule.upTo({ duration: "45 seconds" })))
+    Effect.retry(Schedule.upTo(Schedule.spaced("500 millis"), { duration: "45 seconds" }))
   )
 
   const handlers = [...new Set(order.events.map((event: any) => String(event.by).split(" ")[0]))]
@@ -483,7 +483,7 @@ const program = Effect.gen(function* () {
 
   const mail: any = yield* getJson("http://mailpit.northwind.localhost/api/v1/messages").pipe(
     Effect.filterOrFail((body: any) => body.messages.some((message: any) => message.Subject.startsWith("[feat-gift-cards]"))),
-    Effect.retry(Schedule.spaced("500 millis").pipe(Schedule.upTo({ duration: "15 seconds" })))
+    Effect.retry(Schedule.upTo(Schedule.spaced("500 millis"), { duration: "15 seconds" }))
   )
 
   yield* check("the confirmation email reached the shared Mailpit, tagged with its branch", mail.messages.length > 0)
@@ -596,7 +596,7 @@ const program = Effect.gen(function* () {
     const eventually = (sql: string) =>
       count(sql).pipe(
         Effect.filterOrFail((n) => n > 0),
-        Effect.retry(Schedule.spaced("1 second").pipe(Schedule.upTo({ duration: "25 seconds" }))),
+        Effect.retry(Schedule.upTo(Schedule.spaced("1 second"), { duration: "25 seconds" })),
         Effect.orElseSucceed(() => 0)
       )
 
@@ -709,7 +709,7 @@ const program = Effect.gen(function* () {
 
 program.pipe(
   Effect.scoped,
-  Effect.provide(Layer.unwrap(forkyardHome.pipe(Effect.map((home) => ForkyardClient.layer(`${home}/forkyard.sock`))))),
+  Effect.provide(Layer.unwrap(Effect.map(forkyardHome, (home) => ForkyardClient.layer(`${home}/forkyard.sock`)))),
   Effect.provide(NodeServices.layer),
   NodeRuntime.runMain
 )

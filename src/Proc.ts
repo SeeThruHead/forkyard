@@ -234,8 +234,11 @@ export class Proc extends Context.Service<
           Stream.mapEffect(numbered(run)),
           Stream.tap(onLine),
           Stream.groupedWithin(200, "100 millis"),
-          Stream.runForEach((batch) =>
-            persist(batch.map((line) => line.record)).pipe(Effect.andThen(Effect.forEach(batch, announce, { discard: true })))
+          Stream.runForEach(
+            Effect.fnUntraced(function* (batch: ReadonlyArray<Numbered>) {
+              yield* persist(batch.map((line) => line.record))
+              yield* Effect.forEach(batch, announce, { discard: true })
+            })
           ),
           Effect.ignore
         )

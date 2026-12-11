@@ -357,6 +357,37 @@ const maxPositionalParams = {
   }
 }
 
+const isPipeCall = (node) =>
+  node?.type === "CallExpression" && node.callee.type === "MemberExpression" && propertyName(node.callee) === "pipe"
+
+const enclosingPipe = (node) => {
+  if (!node?.parent) return undefined
+
+  if (isPipeCall(node.parent) && node.parent.arguments.includes(node)) return node.parent
+
+  return enclosingPipe(node.parent)
+}
+
+const noNestedPipe = {
+  meta: {
+    type: "suggestion",
+    docs: { description: "A pipe is a flat chain; a pipe inside a pipe's steps becomes Effect.gen with named yield* steps" }
+  },
+  create: (context) => ({
+    CallExpression: (node) => {
+      if (!isPipeCall(node)) return
+
+      if (!enclosingPipe(node)) return
+
+      context.report({
+        node,
+        message:
+          "This pipe sits inside another pipe's steps. Keep pipes flat: write the outer flow as Effect.gen with named yield* steps, or pull the inner chain into a named function."
+      })
+    }
+  })
+}
+
 const isLogical = (node) => node?.type === "LogicalExpression" && node.operator !== "??"
 
 const mixesLogic = (node) => {
@@ -402,6 +433,7 @@ export default {
     "no-in-guard": noInGuard,
     "no-nested-if": noNestedIf,
     "no-mixed-conditions": noMixedConditions,
-    "max-positional-params": maxPositionalParams
+    "max-positional-params": maxPositionalParams,
+    "no-nested-pipe": noNestedPipe
   }
 }

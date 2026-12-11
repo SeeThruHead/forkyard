@@ -55,17 +55,20 @@ export class Activity extends Context.Service<
       const http = (yield* HttpClient.HttpClient).pipe(HttpClient.filterStatusOk)
       const seen = yield* SubscriptionRef.make<Record.ReadonlyRecord<string, Seen>>({})
 
-      const poll = http
+      const routeCounts = http
         .execute(HttpClientRequest.get(`http://127.0.0.1:${proxy.port}/metrics`, { headers: { host: proxy.metricsHost } }))
         .pipe(
           Effect.flatMap((response) => response.text),
           Effect.timeout("10 seconds"),
-          Effect.map(requestsByRoute),
-          Effect.flatMap((counts) =>
-            Clock.currentTimeMillis.pipe(Effect.flatMap((now) => SubscriptionRef.update(seen, advance(now, counts))))
-          ),
-          Effect.ignore
+          Effect.map(requestsByRoute)
         )
+
+      const poll = Effect.gen(function* () {
+        const counts = yield* routeCounts
+        const now = yield* Clock.currentTimeMillis
+
+        yield* SubscriptionRef.update(seen, advance(now, counts))
+      }).pipe(Effect.ignore)
 
       yield* poll.pipe(Effect.repeat(Schedule.spaced("30 seconds")), Effect.forkScoped)
 

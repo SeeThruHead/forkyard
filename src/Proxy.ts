@@ -23,14 +23,12 @@ const preferredPorts = [80, 8080].map((port) => Port.make(port))
 
 export class ProxyPortTaken extends Schema.TaggedError<ProxyPortTaken>()("ProxyPortTaken", { message: Schema.String }) {}
 
-const reportExit = (proxy: InfraProcess) =>
-  proxy.exited.pipe(
-    Effect.flatMap((code) => proxy.output.pipe(Effect.map((output) => ({ code, output })))),
-    Effect.flatMap(({ code, output }) =>
-      Effect.logError(`the proxy exited with ${code}, so worktree URLs stop working until forkyard restarts:\n${output.join("\n")}`)
-    ),
-    Effect.forkScoped
-  )
+const reportExit = Effect.fnUntraced(function* (proxy: InfraProcess) {
+  const code = yield* proxy.exited
+  const output = yield* proxy.output
+
+  yield* Effect.logError(`the proxy exited with ${code}, so worktree URLs stop working until forkyard restarts:\n${output.join("\n")}`)
+})
 
 type Options = {
   readonly mode: "docker" | "binary"
@@ -109,7 +107,7 @@ export const layer = (options: Options) =>
             ]
           })
 
-      yield* reportExit(proxy)
+      yield* reportExit(proxy).pipe(Effect.forkScoped)
       yield* Effect.annotateCurrentSpan({ "server.port": port })
 
       return ProxyAddress.of({ port, url: (host) => proxiedUrl(host, port), metricsHost })

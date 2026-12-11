@@ -122,11 +122,14 @@ export class EnvResolver extends Context.Service<
       const pristineCache = yield* Ref.make<Readonly<Record<string, SourcedEnv>>>({})
       const background = yield* FiberSet.make()
 
-      const readFile = (path: string) =>
-        fs.exists(path).pipe(
-          Effect.flatMap((present) => (present ? fs.readFileString(path).pipe(Effect.map(Option.some)) : Effect.succeedNone)),
-          Effect.mapError((error) => new EnvError({ source: path, message: error.message }))
-        )
+      const readFile = Effect.fnUntraced(
+        function* (path: string) {
+          if (!(yield* fs.exists(path))) return Option.none()
+
+          return Option.some(yield* fs.readFileString(path))
+        },
+        (effect, path) => effect.pipe(Effect.mapError((error) => new EnvError({ source: path, message: error.message })))
+      )
 
       const loadContext = ({ worktree, service }: Target, ownedEnv: OwnedEnv): EnvLoadContext => {
         const overrides: Env = Object.fromEntries(

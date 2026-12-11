@@ -23,20 +23,19 @@ export class DaemonLog extends Context.Service<
       const published = yield* PubSub.unbounded<DaemonLine>()
       const recent = yield* Ref.make<ReadonlyArray<DaemonLine>>([])
 
-      yield* PubSub.subscribe(published).pipe(
-        Effect.flatMap((subscription) =>
-          Stream.fromSubscription(subscription).pipe(Stream.runForEach((line) => Ref.update(recent, (all) => [...all, line].slice(-keep))))
-        ),
-        Effect.forkScoped
-      )
+      const subscription = yield* PubSub.subscribe(published)
+      const remember = (line: DaemonLine) => Ref.update(recent, (all) => [...all, line].slice(-keep))
+
+      yield* Stream.fromSubscription(subscription).pipe(Stream.runForEach(remember), Effect.forkScoped)
 
       const logger = Logger.make((options) => {
         PubSub.publishUnsafe(published, lineOf(options))
       })
 
-      const lines = Stream.unwrap(
-        Ref.get(recent).pipe(Effect.map((history) => Stream.fromIterable(history).pipe(Stream.concat(Stream.fromPubSub(published)))))
-      )
+      const historyThenLive = (history: ReadonlyArray<DaemonLine>) =>
+        Stream.concat(Stream.fromIterable(history), Stream.fromPubSub(published))
+
+      const lines = Stream.unwrap(Ref.get(recent).pipe(Effect.map(historyThenLive)))
 
       return DaemonLog.of({ logger, lines })
     })

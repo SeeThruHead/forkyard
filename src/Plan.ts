@@ -53,9 +53,7 @@ const dependencyGraph = (nodes: ReadonlyArray<Node>) =>
   })
 
 const cyclePath = (graph: Graph.DirectedGraph<string, "needs">) =>
-  Graph.findCycle(graph).pipe(
-    Option.map((cycle) => cycle.path.map((index) => Graph.getNode(graph, index).pipe(Option.getOrElse(() => "?"))))
-  )
+  Graph.findCycle(graph).pipe(Option.map((cycle) => cycle.path.map((index) => Option.getOrElse(Graph.getNode(graph, index), () => "?"))))
 
 export const plan = Effect.fn("Plan.plan")(function* (nodes: ReadonlyArray<Node>) {
   const missing = unknownDependencies(nodes)

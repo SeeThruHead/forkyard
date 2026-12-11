@@ -262,14 +262,20 @@ const make = Effect.gen(function* () {
     const restartable: Restartable = { onExit: plan.onExit, env: plan.env, ready: plan.ready, nextChange }
     const failed = (cause: Cause.Cause<unknown>) => setState(target, ServiceState.cases.Failed.make({ reason: reasonOf(cause) }))
 
-    const attempt = (failures: number): Effect.Effect<void> =>
+    const outcomeOf = (failures: number) =>
       runLongRunning(target, restartable).pipe(
         Effect.map(({ again, crashed }): Attempt => ({ again, failures: crashed ? failures + 1 : 0 })),
-        Effect.catchCause((cause) => failed(cause).pipe(Effect.as<Attempt>({ again: true, failures: failures + 1 }))),
-        Effect.flatMap((next) =>
-          next.again ? Effect.sleep(restartDelay(next.failures)).pipe(Effect.andThen(attempt(next.failures))) : Effect.void
-        )
+        Effect.catchCause((cause) => Effect.as(failed(cause), { again: true, failures: failures + 1 }))
       )
+
+    const attempt: (failures: number) => Effect.Effect<void> = Effect.fnUntraced(function* (failures: number) {
+      const next = yield* outcomeOf(failures)
+
+      if (!next.again) return
+
+      yield* Effect.sleep(restartDelay(next.failures))
+      yield* attempt(next.failures)
+    })
 
     return yield* attempt(0)
   })
@@ -351,14 +357,20 @@ const make = Effect.gen(function* () {
     yield* settle(target, { state, signal: signalFailed(ready) })
   })
 
+  const afterDependencyFailed = Effect.fnUntraced(function* (
+    target: Target,
+    recovery: { readonly failed: DependencyFailed; readonly supervision: Supervision }
+  ) {
+    const { failed, supervision } = recovery
+
+    yield* failDependent(target, { failed, readiness: supervision.readiness })
+    yield* untilDependenciesRecover(target.service, supervision.readiness)
+    yield* supervise(target, supervision)
+  })
+
   const supervise = (target: Target, supervision: Supervision): Effect.Effect<void, never, Scope.Scope> =>
     superviseOnce(target, supervision).pipe(
-      Effect.catchTag("DependencyFailed", (failed) =>
-        failDependent(target, { failed, readiness: supervision.readiness }).pipe(
-          Effect.andThen(untilDependenciesRecover(target.service, supervision.readiness)),
-          Effect.andThen(Effect.suspend(() => supervise(target, supervision)))
-        )
-      ),
+      Effect.catchTag("DependencyFailed", (failed) => afterDependencyFailed(target, { failed, supervision })),
       Effect.catchCause((cause) => setState(target, ServiceState.cases.Failed.make({ reason: reasonOf(cause) })))
     )
 

@@ -97,9 +97,7 @@ const program = Effect.gen(function* () {
 })
 
 program.pipe(
-  Effect.provide(
-    Golden.layer({ golden: "shop_golden", prefix: "shop_wt" }).pipe(Layer.provideMerge(PgClient.layer({ url: url("postgres") })))
-  ),
+  Effect.provide(Layer.provideMerge(Golden.layer({ golden: "shop_golden", prefix: "shop_wt" }), PgClient.layer({ url: url("postgres") }))),
   Effect.provide(NodeServices.layer),
   NodeRuntime.runMain
 )

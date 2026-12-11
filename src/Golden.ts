@@ -107,7 +107,7 @@ export class Golden extends Context.Service<
         })
 
         const migrateNext = <E, R>(migrate: (database: string) => Effect.Effect<void, E, R>) =>
-          migrate(next).pipe(Effect.tapError(() => dropNext.pipe(Effect.ignore)))
+          migrate(next).pipe(Effect.tapError(() => Effect.ignore(dropNext)))
 
         const stamp = (commitId: string) =>
           sql.unsafe(`COMMENT ON DATABASE "${next}" IS '${commitId.replaceAll("'", "")}'`).pipe(step("stamp"))

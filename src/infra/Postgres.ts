@@ -115,7 +115,7 @@ const connectionsTo = (database: string) =>
 const untilNoSessions = (database: string) =>
   connectionsTo(database).pipe(
     Effect.flatMap((sessions) => (sessions === 0 ? Effect.void : Effect.fail(`${database} still has ${sessions} sessions`))),
-    Effect.retry(Schedule.spaced("100 millis").pipe(Schedule.upTo({ duration: "10 seconds" })))
+    Effect.retry(Schedule.upTo(Schedule.spaced("100 millis"), { duration: "10 seconds" }))
   )
 
 type GoldenPlan = Data.TaggedEnum<{ Migrate: { readonly run: Run }; Snapshot: { readonly worktree: string } }>
@@ -217,7 +217,7 @@ export const docker = (options: Options): InfraSpec => {
     },
     (effect, { serverPort, plan, worktree }) =>
       effect.pipe(
-        Effect.onError(() => onServer(serverPort, "drop unfinished golden")(dropDatabase(goldenOf(worktree))).pipe(Effect.ignore)),
+        Effect.onError(() => Effect.ignore(onServer(serverPort, "drop unfinished golden")(dropDatabase(goldenOf(worktree))))),
         Effect.tap(() => Effect.logInfo(`[${name}] built golden ${goldenOf(worktree)} ${howBuilt(plan, worktree)}`))
       )
   )

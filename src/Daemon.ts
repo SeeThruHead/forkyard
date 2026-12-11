@@ -129,13 +129,12 @@ const dashboardServer = (options: DaemonOptions, dashboardUrl: string) =>
 
 const advertiseHttpPort = (options: DaemonOptions) =>
   Layer.effectDiscard(
-    FileSystem.FileSystem.pipe(
-      Effect.flatMap((fs) =>
-        Effect.acquireRelease(fs.writeFileString(options.httpPortFile, `${options.httpPort}\n`), () =>
-          fs.remove(options.httpPortFile, { force: true }).pipe(Effect.ignore)
-        )
-      )
-    )
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const forget = fs.remove(options.httpPortFile, { force: true }).pipe(Effect.ignore)
+
+      yield* Effect.acquireRelease(fs.writeFileString(options.httpPortFile, `${options.httpPort}\n`), () => forget)
+    })
   )
 
 const cliServer = (options: DaemonOptions) =>

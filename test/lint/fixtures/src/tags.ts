@@ -1,3 +1,5 @@
+import { Effect } from "effect"
+
 type Light = { readonly _tag: "On" } | { readonly _tag: "Off" }
 
 export const on: Light = { _tag: "On" }
@@ -48,3 +50,6 @@ export const chosen = (a: boolean, b: boolean) => (a && b ? "both" : "not both")
 export const first = (names: ReadonlyArray<string>) => names[0]!
 
 export const crowded = (worktree: string, service: string, port: number) => `${worktree}/${service}:${port}`
+
+export const nestedPipe = (value: Effect.Effect<number>) =>
+  value.pipe(Effect.flatMap((n) => Effect.succeed(n).pipe(Effect.map((m) => m + 1))))

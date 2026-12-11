@@ -101,12 +101,13 @@ export class Supervisor extends Context.Service<
       const followChanges = Effect.fnUntraced(function* (worktree: Worktree, watch: ChangeWatch) {
         const seen = yield* Ref.make<ReadonlySet<string>>(new Set())
 
-        const refresh = SubscriptionRef.get(watch.base).pipe(
-          Effect.flatMap((commit) => watch.session.touched(watch.targets, commit)),
-          Effect.flatMap((touched) => Ref.getAndSet(seen, touched).pipe(Effect.map((before) => newlyTouched(touched, before)))),
-          Effect.flatMap((names) => pinNewlyTouched(worktree, names)),
-          Effect.catchCause((cause) => Effect.logWarning(`${worktree.id}: could not work out what changed`, cause))
-        )
+        const refresh = Effect.gen(function* () {
+          const commit = yield* SubscriptionRef.get(watch.base)
+          const touched = yield* watch.session.touched(watch.targets, commit)
+          const before = yield* Ref.getAndSet(seen, touched)
+
+          yield* pinNewlyTouched(worktree, newlyTouched(touched, before))
+        }).pipe(Effect.catchCause((cause) => Effect.logWarning(`${worktree.id}: could not work out what changed`, cause)))
 
         yield* refresh
 
@@ -125,10 +126,13 @@ export class Supervisor extends Context.Service<
 
       const followPins = (worktree: Worktree, { layout, placement }: Scene) =>
         Stream.zipLatest(pins.changes({ id: worktree.id, kind: "own" }), pins.changes({ id: worktree.id, kind: "start" })).pipe(
-          Stream.runForEach(([own, started]) =>
-            placement
-              .placeOwned(ownedNames({ services: layout.services, pinned: own, sharedAcrossWorktrees: layout.sharedAcrossWorktrees }))
-              .pipe(Effect.andThen(placement.demand(rootsOf(layout.services, { own, started }))))
+          Stream.runForEach(
+            Effect.fnUntraced(function* ([own, started]: readonly [ReadonlySet<string>, ReadonlySet<string>]) {
+              yield* placement.placeOwned(
+                ownedNames({ services: layout.services, pinned: own, sharedAcrossWorktrees: layout.sharedAcrossWorktrees })
+              )
+              yield* placement.demand(rootsOf(layout.services, { own, started }))
+            })
           ),
           Effect.forkScoped
         )
@@ -190,16 +194,14 @@ export class Supervisor extends Context.Service<
           Shared: ({ run }) => useSharedForever(target, { run, readiness: scene.readiness })
         })
 
-      const runService = (target: Target, scene: Scene & { readonly readiness: Readiness }) =>
-        quietSleep.holdWhileDown(target).pipe(
-          Effect.andThen(
-            scene.placement.placements(target.service).pipe(
-              Stream.switchMap((placement) => Stream.fromEffect(runPlaced(target, scene)(placement))),
-              Stream.runDrain,
-              Effect.forkScoped
-            )
-          )
+      const runService = Effect.fnUntraced(function* (target: Target, scene: Scene & { readonly readiness: Readiness }) {
+        yield* quietSleep.holdWhileDown(target)
+        yield* scene.placement.placements(target.service).pipe(
+          Stream.switchMap((placement) => Stream.fromEffect(runPlaced(target, scene)(placement))),
+          Stream.runDrain,
+          Effect.forkScoped
         )
+      })
 
       const trackRunning = Effect.fnUntraced(function* ({ stack, worktree }: StackRun) {
         yield* Effect.addFinalizer(() => env.forget(worktree.id))

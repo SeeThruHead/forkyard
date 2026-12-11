@@ -32,6 +32,7 @@
     "forkyard/no-nested-if": "error",
     "forkyard/no-mixed-conditions": "error",
     "forkyard/max-positional-params": ["error", { "publicApi": ["make"] }],
+    "forkyard/no-nested-pipe": "error",
     "typescript/no-non-null-assertion": "error",
     "readable/require-readable-spacing": "error"
   },

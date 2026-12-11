@@ -133,9 +133,11 @@ export const runDaemon = Effect.fn("runDaemon")(function* (home: string) {
   ).pipe(Layer.provideMerge(upgrade))
 
   yield* Effect.scoped(
-    Layer.build(daemon).pipe(
-      Effect.flatMap((services) => Upgrade.use((upgrade) => upgrade.restartRequested).pipe(Effect.provide(services)))
-    )
+    Effect.gen(function* () {
+      const services = yield* Layer.build(daemon)
+
+      yield* Upgrade.use((upgrade) => upgrade.restartRequested).pipe(Effect.provide(services))
+    })
   )
 
   if (!config.supervised) yield* Os.use((os) => os.restartInPlace)
