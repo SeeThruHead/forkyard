@@ -1,5 +1,5 @@
 import { NodeChildProcessSpawner } from "@effect/platform-node"
-import { isShell, Os } from "./platform/Os.ts"
+import { Os } from "./platform/Os.ts"
 import {
   Clock,
   Context,
@@ -24,7 +24,7 @@ import * as Metrics from "./Metrics.ts"
 import { type RunInfo, type RunLine, RunRef } from "./Model.ts"
 import { Registry } from "./Registry.ts"
 import { Runs } from "./Runs.ts"
-import type { Env, Run } from "./Stack.ts"
+import { type Env, Launch, launchOf, type Run } from "./Stack.ts"
 import { Status } from "./Status.ts"
 
 export class SpawnError extends Schema.TaggedError<SpawnError>()("SpawnError", {
@@ -64,7 +64,11 @@ type OutputLine = { readonly line: string; readonly iostream: "stdout" | "stderr
 
 type Handle = ChildProcessSpawner.ChildProcessHandle
 
-const commandLine = (run: Run) => (isShell(run) ? run.shell : [run.command.split("/").at(-1) ?? run.command, ...run.args].join(" "))
+const commandLine = (run: Run) =>
+  Launch.$match(launchOf(run), {
+    Shell: ({ shell }) => shell,
+    Command: ({ command, args }) => [command.split("/").at(-1) ?? command, ...args].join(" ")
+  })
 
 const lastLines = (text: string) => text.trim().split("\n").slice(-6).join("\n")
 

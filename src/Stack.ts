@@ -191,6 +191,14 @@ export const shell = (script: string): Run => ({ shell: script })
 
 export const toRun = (run: string | Run): Run => (Predicate.isString(run) ? shell(run) : run)
 
+export type Launch = Data.TaggedEnum<{ Command: Command; Shell: ShellScript }>
+export const Launch = Data.taggedEnum<Launch>()
+
+const isShellScript = Schema.is(Schema.Struct({ shell: Schema.String }))
+
+export const launchOf = (run: Run): Launch =>
+  isShellScript(run) ? Launch.Shell({ shell: run.shell }) : Launch.Command({ command: run.command, args: run.args })
+
 export const logLine = (pattern: RegExp): Readiness => Readiness.LogLine({ pattern })
 
 export const watch = (...globs: ReadonlyArray<string>): Watch => ({ globs, debounce: "300 millis" })

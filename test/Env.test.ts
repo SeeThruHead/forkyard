@@ -74,7 +74,7 @@ describe("env", () => {
       const env = yield* varlock({ schema: "env/.env.api.schema" }).load(withVarlock).pipe(Effect.scoped)
       expect(env.DB_PORT?.value).toBe("6111")
       expect(env.API_KEY?.sensitive).toBe(true)
-      expect("HEALTH_PORT" in env).toBe(false)
+      expect(env).not.toHaveProperty("HEALTH_PORT")
     })
   )
 })

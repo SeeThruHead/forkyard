@@ -6,6 +6,7 @@
     "forkyard/no-hand-written-tag": "error",
     "forkyard/no-filter-map": "error",
     "forkyard/no-double-cast": "error",
+    "forkyard/no-in-guard": "error",
     "forkyard/no-accumulating-spread": "error"
   }
 }

@@ -23,3 +23,7 @@ export const appended = (names: ReadonlyArray<string>) =>
   names.reduce<ReadonlyArray<string>>((all, name) => {
     return [...all, name.trim()]
   }, [])
+
+type Source = { readonly url: string } | { readonly path: string }
+
+export const where = (source: Source) => ("url" in source ? source.url : source.path)

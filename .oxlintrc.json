@@ -26,7 +26,8 @@
     "forkyard/no-hand-written-tag": "error",
     "forkyard/no-filter-map": "error",
     "forkyard/no-accumulating-spread": "error",
-    "forkyard/no-double-cast": "error"
+    "forkyard/no-double-cast": "error",
+    "forkyard/no-in-guard": "error"
   },
   "overrides": [
     {

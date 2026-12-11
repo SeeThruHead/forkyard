@@ -235,6 +235,23 @@ const noDoubleCast = {
   })
 }
 
+const noInGuard = {
+  meta: {
+    type: "problem",
+    docs: { description: "A union is not narrowed by probing for a field with the in operator" }
+  },
+  create: (context) => ({
+    BinaryExpression: (node) => {
+      if (node.operator !== "in") return
+      context.report({
+        node,
+        message:
+          "Narrowing with `in` pokes for a field, ignores the union's tag and lets the other cases go undecided. Decode the value into a tagged union (Schema or Data.TaggedEnum) where it enters, then use its exhaustive match."
+      })
+    }
+  })
+}
+
 export default {
   meta: { name: "forkyard" },
   rules: {
@@ -243,6 +260,7 @@ export default {
     "no-hand-written-tag": noHandWrittenTag,
     "no-filter-map": noFilterMap,
     "no-accumulating-spread": noAccumulatingSpread,
-    "no-double-cast": noDoubleCast
+    "no-double-cast": noDoubleCast,
+    "no-in-guard": noInGuard
   }
 }

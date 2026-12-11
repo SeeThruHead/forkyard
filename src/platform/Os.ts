@@ -3,7 +3,7 @@ import { Array, Context, Effect, Layer, Result } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import { spawnSync } from "node:child_process"
 import { join } from "node:path"
-import type { Command, Run } from "../Stack.ts"
+import { type Command, Launch, launchOf, type Run } from "../Stack.ts"
 
 export type ProcessRow = { readonly pid: number; readonly ppid: number; readonly cpu: number; readonly rssKb: number }
 
@@ -28,7 +28,10 @@ export class Os extends Context.Service<
   }
 >()("forkyard/Os") {}
 
-export const isShell = (run: Run): run is { readonly shell: string } => "shell" in run
+const commandOf = Launch.$match({
+  Command: ({ command, args }): Command => ({ command, args }),
+  Shell: ({ shell }): Command => ({ command: "/bin/sh", args: ["-c", shell] })
+})
 
 export const parseTable = (output: string): ReadonlyArray<ProcessRow> => Array.filterMap(output.split("\n"), processRowOf)
 
@@ -63,7 +66,7 @@ const startedAt = (spawner: ChildProcessSpawner.ChildProcessSpawner["Service"]) 
 
 const unix = (name: "darwin" | "linux", spawner: ChildProcessSpawner.ChildProcessSpawner["Service"]): Os["Service"] => ({
   name,
-  commandFor: (run) => (isShell(run) ? { command: "/bin/sh", args: ["-c", run.shell] } : run),
+  commandFor: (run) => commandOf(launchOf(run)),
   spawnGroup: { detached: true, killSignal: "SIGTERM" },
   killTree: (pid) => signal(-pid, "SIGKILL").pipe(Effect.ignore),
   startedAt: startedAt(spawner),
