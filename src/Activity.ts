@@ -1,5 +1,5 @@
 import { NodeHttpClient } from "@effect/platform-node"
-import { Clock, Context, Effect, Layer, Schedule, SubscriptionRef } from "effect"
+import { Array, Clock, Context, Effect, Layer, Record, Schedule, SubscriptionRef } from "effect"
 import { HttpClient, HttpClientRequest } from "effect/http"
 import { ProxyAddress } from "./ProxyAddress.ts"
 import { routeId } from "./Router.ts"
@@ -8,19 +8,26 @@ type Seen = { readonly requests: number; readonly since: number }
 
 const requestLine = /^traefik_router_requests_total\{[^}]*router="([^"@]+)@[^"]*"[^}]*\}\s+([0-9.eE+]+)$/
 
-export const requestsByRoute = (metrics: string): Readonly<Record<string, number>> =>
+type Sample = { readonly route: string; readonly requests: number }
+
+const samplesOf = (metrics: string): ReadonlyArray<Sample> =>
   metrics
     .split("\n")
     .map((line) => requestLine.exec(line.trim()))
     .filter((match) => match !== null)
-    .reduce<Readonly<Record<string, number>>>(
-      (totals, [, route = "", count = "0"]) => ({ ...totals, [route]: (totals[route] ?? 0) + Number(count) }),
-      {}
-    )
+    .map(([, route = "", count = "0"]) => ({ route, requests: Number(count) }))
+
+const totalOf = (samples: ReadonlyArray<Sample>) => samples.reduce((total, sample) => total + sample.requests, 0)
+
+export const requestsByRoute = (metrics: string): Record.ReadonlyRecord<string, number> =>
+  Record.map(
+    Array.groupBy(samplesOf(metrics), (sample) => sample.route),
+    totalOf
+  )
 
 const advance =
-  (now: number, counts: Readonly<Record<string, number>>) =>
-  (seen: Readonly<Record<string, Seen>>): Readonly<Record<string, Seen>> =>
+  (now: number, counts: Record.ReadonlyRecord<string, number>) =>
+  (seen: Record.ReadonlyRecord<string, Seen>): Record.ReadonlyRecord<string, Seen> =>
     Object.fromEntries(
       Object.entries(counts).map(([route, requests]) => {
         const before = seen[route]
@@ -40,7 +47,7 @@ export class Activity extends Context.Service<
     Effect.gen(function* () {
       const proxy = yield* ProxyAddress
       const http = (yield* HttpClient.HttpClient).pipe(HttpClient.filterStatusOk)
-      const seen = yield* SubscriptionRef.make<Readonly<Record<string, Seen>>>({})
+      const seen = yield* SubscriptionRef.make<Record.ReadonlyRecord<string, Seen>>({})
 
       const poll = http
         .execute(HttpClientRequest.get(`http://127.0.0.1:${proxy.port}/metrics`, { headers: { host: proxy.metricsHost } }))

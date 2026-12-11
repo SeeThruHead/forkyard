@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, Schedule, Stream, SubscriptionRef } from "effect"
+import { Array, Context, Effect, Layer, Schedule, Stream, SubscriptionRef } from "effect"
 import { runOf, type Snapshot, type UsageMap } from "./Model.ts"
 import { Os, type ProcessRow } from "./platform/Os.ts"
 import { Status } from "./Status.ts"
@@ -7,8 +7,8 @@ type Row = ProcessRow
 
 type Usage = { readonly cpu: number; readonly rssKb: number }
 
-const childrenOf = (rows: ReadonlyArray<Row>) =>
-  rows.reduce<Readonly<Record<number, ReadonlyArray<Row>>>>((all, row) => ({ ...all, [row.ppid]: [...(all[row.ppid] ?? []), row] }), {})
+const childrenOf = (rows: ReadonlyArray<Row>): Readonly<Record<number, ReadonlyArray<Row>>> =>
+  Array.groupBy(rows, (row) => String(row.ppid))
 
 const treeUsage = (row: Row, children: Readonly<Record<number, ReadonlyArray<Row>>>): Usage =>
   (children[row.pid] ?? []).reduce(

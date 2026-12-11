@@ -1,5 +1,5 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
-import { Cause, DateTime } from "effect"
+import { Array, Cause, DateTime } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { type ReactNode, useEffect, useRef, useSyncExternalStore } from "react"
 import type { ProcessOwner, RunId, ServiceName, WorktreeId } from "../../src/Ids.ts"
@@ -111,12 +111,9 @@ export const branchOrder = (a: WorktreeView, b: WorktreeView) => {
 }
 
 export const byProject = (snapshot: Snapshot) =>
-  Object.entries(
-    Object.values(snapshot).reduce<Readonly<Record<string, ReadonlyArray<WorktreeView>>>>(
-      (all, worktree) => ({ ...all, [worktree.project]: [...(all[worktree.project] ?? []), worktree].sort(branchOrder) }),
-      {}
-    )
-  ).sort(([a], [b]) => a.localeCompare(b))
+  Object.entries(Array.groupBy(Object.values(snapshot), (worktree) => worktree.project))
+    .map(([project, worktrees]) => [project, [...worktrees].sort(branchOrder)] as const)
+    .sort(([a], [b]) => a.localeCompare(b))
 
 const time = (at: number) => DateTime.formatLocal(DateTime.makeUnsafe(at), { timeStyle: "medium" })
 
