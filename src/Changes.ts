@@ -1,13 +1,6 @@
 import { Cache, Context, Effect, Layer } from "effect"
 import { ownerOfWorktree, type WorktreeId } from "./Ids.ts"
-import { changedFiles, type Inputs, InputsError, type InputsHook, type InputsTarget, touched } from "./Inputs.ts"
-
-const touchedAny = (files: ReadonlySet<string>, inputs: Inputs | undefined) => {
-  if (!inputs) return false
-
-  return touched(files, inputs)
-}
-
+import { changedFiles, InputsError, type InputsHook, type InputsTarget, touchedAny } from "./Inputs.ts"
 import { Proc } from "./Proc.ts"
 import type { Run, Worktree } from "./Stack.ts"
 

@@ -47,3 +47,9 @@ const within = (paths: ReadonlyArray<string>) => (file: string) =>
   paths.some((path) => path === "." || file === path || file.startsWith(`${path.replace(/\/$/, "")}/`))
 
 export const touched = (files: ReadonlySet<string>, inputs: Inputs) => [...files].some(within(inputs.paths))
+
+export const touchedAny = (files: ReadonlySet<string>, inputs: Inputs | undefined) => {
+  if (!inputs) return false
+
+  return touched(files, inputs)
+}
