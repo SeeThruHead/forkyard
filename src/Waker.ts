@@ -15,10 +15,6 @@ const hostOf = (header: string | undefined) => (header ?? "").split(":")[0] ?? "
 
 const hasBody = (method: string) => method !== "GET" && method !== "HEAD"
 
-const knownMethods: ReadonlySet<string> = HttpMethod.all
-
-const isKnownMethod = (method: string): method is HttpMethod.HttpMethod => knownMethods.has(method)
-
 const portOf = (address: NetAddress.SocketAddress) =>
   NetAddress.isUnixPathAddress(address)
     ? Effect.die("the waker listens on TCP loopback, so its server never has a Unix socket address")
@@ -79,7 +75,7 @@ export class Waker extends Context.Service<
         const host = hostOf(request.headers["host"])
         if (!(yield* Ref.get(held))[host]) return HttpServerResponse.text(`forkyard serves nothing at ${host}`, { status: 404 })
         const method = request.method
-        if (!isKnownMethod(method)) return HttpServerResponse.text(`forkyard cannot forward ${method} requests`, { status: 405 })
+        if (!HttpMethod.isHttpMethod(method)) return HttpServerResponse.text(`forkyard cannot forward ${method} requests`, { status: 405 })
         yield* wakeIfAsleep(host)
         return yield* forward(request, method, yield* awakePort(host))
       })
